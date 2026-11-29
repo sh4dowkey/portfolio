@@ -11,7 +11,7 @@ import {
 } from "@/data/portfolio";
 import { MagneticLink } from "@/components/ui/MagneticLink";
 import { scrollToTarget } from "@/components/layout/SmoothScrollProvider";
-import { useSceneStore } from "@/store/useSceneStore";
+import { sceneMotionRefs, useSceneStore } from "@/store/useSceneStore";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -31,12 +31,12 @@ export function RecordAndContactStage() {
         { yPercent: 105 },
         {
           yPercent: 0,
-          duration: 0.8,
+          duration: 0.85,
           stagger: 0.08,
           ease: "power4.out",
           scrollTrigger: {
             trigger: sectionRef.current,
-            start: "top 92%",
+            start: "top 90%",
             once: true,
           },
         }
@@ -44,16 +44,33 @@ export function RecordAndContactStage() {
 
       gsap.fromTo(
         ".record-reveal",
-        { y: 24, opacity: 0 },
+        { y: 26, opacity: 0, rotateX: 10, transformPerspective: 1000 },
         {
           y: 0,
           opacity: 1,
-          duration: 0.7,
-          stagger: 0.07,
+          rotateX: 0,
+          duration: 0.78,
+          stagger: 0.075,
           ease: "power3.out",
           scrollTrigger: {
             trigger: sectionRef.current,
-            start: "top 90%",
+            start: "top 88%",
+            once: true,
+          },
+        }
+      );
+
+      gsap.fromTo(
+        ".record-hairline",
+        { scaleX: 0 },
+        {
+          scaleX: 1,
+          duration: 0.85,
+          stagger: 0.06,
+          ease: "power3.out",
+          scrollTrigger: {
+            trigger: sectionRef.current,
+            start: "top 86%",
             once: true,
           },
         }
@@ -68,8 +85,8 @@ export function RecordAndContactStage() {
             ease: "none",
             scrollTrigger: {
               trigger: "#record",
-              start: "top 80%",
-              end: "bottom 68%",
+              start: "top 78%",
+              end: "bottom 65%",
               scrub: true,
             },
           }
@@ -79,9 +96,9 @@ export function RecordAndContactStage() {
       if (watermarkRef.current) {
         gsap.fromTo(
           watermarkRef.current,
-          { y: -32 },
+          { y: -36 },
           {
-            y: 36,
+            y: 44,
             ease: "none",
             scrollTrigger: {
               trigger: "#record",
@@ -97,17 +114,25 @@ export function RecordAndContactStage() {
     return () => ctx.revert();
   }, [reducedMotion]);
 
+  const handleRowPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (reducedMotion || e.pointerType === "touch") return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--mx", `${e.clientX - rect.left}px`);
+    e.currentTarget.style.setProperty("--my", `${e.clientY - rect.top}px`);
+  };
+
+  const setContactHover = (active: boolean) => {
+    sceneMotionRefs.contactHover = active;
+  };
+
   return (
     <div ref={sectionRef} className="pointer-events-auto relative z-20">
-      {/* Smooth gradient transition from dark case studies into solid #ECEAE3 warm gallery stone */}
-      <div
-        className="h-28 w-full bg-gradient-to-b from-[#09090B] to-[#ECEAE3]"
-        aria-hidden="true"
-      />
+      {/* Open spatial transition runway so WebGL background & 3D rings unfold visibly */}
+      <div className="h-36 w-full" aria-hidden="true" />
 
       <div
         id="record-surface"
-        className="relative overflow-hidden bg-[#ECEAE3] px-5 pt-20 pb-16 text-[#111111] sm:px-8 lg:px-12 lg:pt-24"
+        className="relative min-h-[155vh] overflow-hidden bg-transparent px-5 pt-24 pb-24 text-[#111111] sm:px-8 lg:px-12 lg:pt-32"
       >
         <section
           id="record"
@@ -129,7 +154,7 @@ export function RecordAndContactStage() {
           </div>
 
           <div className="relative z-10 grid grid-cols-1 gap-16 lg:grid-cols-12">
-            <div className="lg:col-span-6">
+            <div className="rounded-sm bg-[#ECEAE3]/80 p-4 sm:p-6 lg:col-span-6">
               <div className="flex flex-wrap items-baseline justify-between gap-4">
                 <div className="overflow-hidden py-1">
                   <h2
@@ -142,6 +167,8 @@ export function RecordAndContactStage() {
                 <button
                   type="button"
                   onClick={() => setResumeOpen(true)}
+                  onPointerEnter={() => setContactHover(true)}
+                  onPointerLeave={() => setContactHover(false)}
                   className="group relative font-mono text-xs tracking-[0.12em] uppercase text-[#111111] transition-colors hover:text-[#D94E28]"
                 >
                   Open Resume ↗
@@ -167,11 +194,16 @@ export function RecordAndContactStage() {
                 {EXPERIENCE_RECORDS.map((exp) => (
                   <div
                     key={exp.organization}
-                    className="record-reveal group relative overflow-hidden rounded-sm p-3 -ml-3 transition-colors"
+                    onPointerMove={handleRowPointerMove}
+                    className="record-reveal group relative -ml-3 overflow-hidden rounded-sm p-3 transition-colors"
                   >
-                    {/* Sliding hover highlight */}
+                    {/* Cursor-tracking spotlight sheen */}
                     <span
-                      className="pointer-events-none absolute inset-0 origin-left scale-x-0 bg-black/[0.035] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"
+                      className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                      style={{
+                        background:
+                          "radial-gradient(280px circle at var(--mx, 50%) var(--my, 50%), rgba(217, 78, 40, 0.08), transparent 70%)",
+                      }}
                       aria-hidden="true"
                     />
                     <span
@@ -199,7 +231,7 @@ export function RecordAndContactStage() {
               </div>
             </div>
 
-            <div className="space-y-12 lg:col-span-6">
+            <div className="space-y-12 rounded-sm bg-[#ECEAE3]/80 p-4 sm:p-6 lg:col-span-6">
               <div>
                 <div className="overflow-hidden py-1">
                   <h2
@@ -213,10 +245,15 @@ export function RecordAndContactStage() {
                   {CERTIFICATIONS.map((cert) => (
                     <li
                       key={cert.title}
-                      className="record-reveal group relative overflow-hidden border-b border-black/10 px-2 py-2.5 text-sm"
+                      onPointerMove={handleRowPointerMove}
+                      className="record-reveal group relative overflow-hidden px-2 py-3 text-sm"
                     >
                       <span
-                        className="pointer-events-none absolute inset-0 origin-left scale-x-0 bg-black/[0.04] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"
+                        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                        style={{
+                          background:
+                            "radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), rgba(217, 78, 40, 0.08), transparent 70%)",
+                        }}
                         aria-hidden="true"
                       />
                       <div className="relative z-10 flex flex-wrap items-baseline justify-between gap-2">
@@ -227,6 +264,10 @@ export function RecordAndContactStage() {
                           {cert.issuer}
                         </span>
                       </div>
+                      <span
+                        className="record-hairline pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-black/10"
+                        aria-hidden="true"
+                      />
                     </li>
                   ))}
                 </ul>
@@ -245,10 +286,15 @@ export function RecordAndContactStage() {
                   {WRITING_NOTES.map((note) => (
                     <li
                       key={note.url}
-                      className="record-reveal group relative overflow-hidden border-b border-black/10 px-2 py-2.5"
+                      onPointerMove={handleRowPointerMove}
+                      className="record-reveal group relative overflow-hidden px-2 py-3"
                     >
                       <span
-                        className="pointer-events-none absolute inset-0 origin-left scale-x-0 bg-black/[0.04] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"
+                        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+                        style={{
+                          background:
+                            "radial-gradient(240px circle at var(--mx, 50%) var(--my, 50%), rgba(217, 78, 40, 0.08), transparent 70%)",
+                        }}
                         aria-hidden="true"
                       />
                       <MagneticLink
@@ -261,6 +307,10 @@ export function RecordAndContactStage() {
                           {note.venue}
                         </span>
                       </MagneticLink>
+                      <span
+                        className="record-hairline pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-black/10"
+                        aria-hidden="true"
+                      />
                     </li>
                   ))}
                 </ul>
@@ -272,7 +322,7 @@ export function RecordAndContactStage() {
         <footer
           id="contact"
           aria-label="Contact links"
-          className="relative z-10 mx-auto mt-24 max-w-[1360px] border-t border-black/15 pt-12 pb-6"
+          className="relative z-10 mx-auto mt-36 max-w-[1360px] rounded-sm border-t border-black/15 bg-[#ECEAE3]/82 px-4 pt-14 pb-8 sm:px-6"
         >
           <div className="grid grid-cols-1 items-end gap-10 lg:grid-cols-12">
             <div className="lg:col-span-6">
@@ -296,7 +346,10 @@ export function RecordAndContactStage() {
                 return (
                   <li
                     key={link.label}
-                    className="record-reveal group relative border-b border-black/15 pb-3.5"
+                    onPointerMove={handleRowPointerMove}
+                    onPointerEnter={() => setContactHover(true)}
+                    onPointerLeave={() => setContactHover(false)}
+                    className="record-reveal group relative pb-3.5"
                   >
                     <MagneticLink
                       href={link.href}
@@ -313,6 +366,10 @@ export function RecordAndContactStage() {
                         {link.text} ↗
                       </span>
                     </MagneticLink>
+                    <span
+                      className="record-hairline pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left bg-black/15"
+                      aria-hidden="true"
+                    />
                     <span
                       className="pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left scale-x-0 bg-[#D94E28] transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-x-100"
                       aria-hidden="true"
@@ -333,6 +390,8 @@ export function RecordAndContactStage() {
             <button
               type="button"
               onClick={() => scrollToTarget(0, 0)}
+              onPointerEnter={() => setContactHover(true)}
+              onPointerLeave={() => setContactHover(false)}
               className="group relative inline-flex items-center gap-2 font-mono text-[11px] tracking-[0.14em] uppercase text-[#111111] transition-colors hover:text-[#D94E28]"
             >
               <span>Back to Top</span>

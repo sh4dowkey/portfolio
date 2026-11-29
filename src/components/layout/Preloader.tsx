@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import gsap from "gsap";
 import { useSceneStore } from "@/store/useSceneStore";
 
-const MIN_INTRO_MS = 1100;
+const MIN_INTRO_MS = 1350;
 const SAFETY_TIMEOUT_MS = 16000;
-const RING_RADIUS = 56;
-const RING_CIRCUMFERENCE = Number((2 * Math.PI * RING_RADIUS).toFixed(3));
+const HOLD_AT_FULL_MS = 150;
 
 export function Preloader() {
   const preloaderDone = useSceneStore((s) => s.preloaderDone);
@@ -15,13 +14,8 @@ export function Preloader() {
   const setFontsReady = useSceneStore((s) => s.setFontsReady);
   const setPreloaderDone = useSceneStore((s) => s.setPreloaderDone);
 
-  const [slowNote, setSlowNote] = useState<string>("");
-
   const overlayRef = useRef<HTMLDivElement>(null);
-  const ringSvgRef = useRef<SVGSVGElement>(null);
-  const progressCircleRef = useRef<SVGCircleElement>(null);
-  const pctRef = useRef<HTMLSpanElement>(null);
-  const slowTierRef = useRef<0 | 1 | 2>(0);
+  const loadRectRef = useRef<SVGRectElement>(null);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -58,27 +52,14 @@ export function Preloader() {
     let lastTime = startedAt;
     let finishTriggered = false;
     let completeStartedAt: number | null = null;
+    let fullReachedAt: number | null = null;
     let progressAtComplete = 0;
     let shownProgress = 0;
-    let orbitDeg = -90;
 
     const tick = (now: number) => {
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       const elapsed = now - startedAt;
-
-      const nextSlowTier: 0 | 1 | 2 =
-        elapsed < 3000 ? 0 : elapsed < 6000 ? 1 : 2;
-      if (nextSlowTier !== slowTierRef.current) {
-        slowTierRef.current = nextSlowTier;
-        setSlowNote(
-          nextSlowTier === 1
-            ? "Loading assets..."
-            : nextSlowTier === 2
-              ? "Optimizing for slower connection..."
-              : ""
-        );
-      }
 
       const { fontsReady, sceneReady } = useSceneStore.getState();
       const assetsReady = fontsReady && sceneReady;
@@ -90,63 +71,55 @@ export function Preloader() {
       if (!readyToComplete) {
         if (assetsReady) {
           const t = Math.min(elapsed / MIN_INTRO_MS, 1);
-          // Smooth cubic ease-out pacing on fast load
           const eased = 1 - Math.pow(1 - t, 3);
-          targetProgress = eased * 95;
+          targetProgress = eased * 0.92;
         } else {
-          // Smooth asymptotic progress for slow connections
-          targetProgress = 91 * (1 - Math.exp(-elapsed / 3200));
+          targetProgress = 0.88 * (1 - Math.exp(-elapsed / 3200));
         }
       } else {
         if (completeStartedAt === null) {
           completeStartedAt = now;
           progressAtComplete = shownProgress;
         }
-        const finishT = Math.min((now - completeStartedAt) / 280, 1);
+        const finishT = Math.min((now - completeStartedAt) / 360, 1);
         const easedFinish = 1 - Math.pow(1 - finishT, 3);
         targetProgress =
-          progressAtComplete + (100 - progressAtComplete) * easedFinish;
+          progressAtComplete + (1 - progressAtComplete) * easedFinish;
       }
 
-      shownProgress += (targetProgress - shownProgress) * Math.min(1, dt * 13);
-      if (completeStartedAt !== null && now - completeStartedAt >= 260) {
-        shownProgress = 100;
+      shownProgress += (targetProgress - shownProgress) * Math.min(1, dt * 10);
+      if (completeStartedAt !== null && now - completeStartedAt >= 350) {
+        shownProgress = 1;
       }
 
-      const clamped = Math.max(0, Math.min(100, shownProgress));
-      const dashOffset = RING_CIRCUMFERENCE * (1 - clamped / 100);
+      const clamped = Math.max(0, Math.min(1, shownProgress));
 
-      if (progressCircleRef.current) {
-        progressCircleRef.current.style.strokeDashoffset =
-          dashOffset.toFixed(2);
+      // Rise #load rect smoothly from y=11.5 (empty) to y=2.5 (full)
+      if (loadRectRef.current) {
+        const y = 11.5 - clamped * 9.0;
+        loadRectRef.current.setAttribute("y", y.toFixed(3));
       }
 
-      // Subtle continuous orbital rotation so slow loads never look frozen
-      orbitDeg = (orbitDeg + dt * (readyToComplete ? 18 : 28)) % 360;
-      if (ringSvgRef.current) {
-        ringSvgRef.current.style.transform = `rotate(${orbitDeg.toFixed(2)}deg)`;
-      }
-
-      if (pctRef.current) {
-        pctRef.current.textContent = `${Math.round(clamped)}%`;
-      }
-
-      if (clamped >= 99.8 && !finishTriggered) {
-        finishTriggered = true;
-        if (overlayRef.current) {
-          gsap.to(overlayRef.current, {
-            yPercent: -100,
-            duration: 0.78,
-            ease: "power4.inOut",
-            delay: 0.08,
-            onComplete: () => {
-              setPreloaderDone(true);
-            },
-          });
-        } else {
-          setPreloaderDone(true);
+      if (clamped >= 0.999) {
+        if (fullReachedAt === null) {
+          fullReachedAt = now;
         }
-        return;
+        if (now - fullReachedAt >= HOLD_AT_FULL_MS && !finishTriggered) {
+          finishTriggered = true;
+          if (overlayRef.current) {
+            gsap.to(overlayRef.current, {
+              yPercent: -100,
+              duration: 0.78,
+              ease: "power4.inOut",
+              onComplete: () => {
+                setPreloaderDone(true);
+              },
+            });
+          } else {
+            setPreloaderDone(true);
+          }
+          return;
+        }
       }
 
       rafId = requestAnimationFrame(tick);
@@ -168,58 +141,41 @@ export function Preloader() {
       ref={overlayRef}
       role="status"
       aria-live="polite"
-      aria-label="Loading portfolio"
-      className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0D0D0F] px-6 text-[#F4F2EE]"
+      aria-label="Loading"
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#0A0A0B]"
     >
-      <div className="flex flex-col items-center">
-        <div className="relative flex h-32 w-32 items-center justify-center sm:h-36 sm:w-36">
-          <svg
-            ref={ringSvgRef}
-            viewBox="0 0 132 132"
-            className="h-full w-full will-change-transform"
-            style={{ transform: "rotate(-90deg)" }}
-            aria-hidden="true"
-          >
-            {/* Subtle orbital track */}
-            <circle
-              cx="66"
-              cy="66"
-              r={RING_RADIUS}
-              fill="none"
-              stroke="rgba(244,242,238,0.12)"
-              strokeWidth="1.5"
-            />
-            {/* Smooth circular progress stroke */}
-            <circle
-              ref={progressCircleRef}
-              cx="66"
-              cy="66"
-              r={RING_RADIUS}
-              fill="none"
-              stroke="#F4F2EE"
-              strokeWidth="1.75"
-              strokeLinecap="round"
-              strokeDasharray={RING_CIRCUMFERENCE}
-              strokeDashoffset={RING_CIRCUMFERENCE}
-            />
-          </svg>
-
-          <span
-            ref={pctRef}
-            className="absolute font-mono text-sm tracking-[0.06em] tabular-nums text-[#F4F2EE]"
-          >
-            0%
-          </span>
-        </div>
-
-        <p
-          className={`mt-5 min-h-[1.25rem] text-center text-xs tracking-[0.03em] text-[#9BA0AA] transition-opacity duration-300 ${
-            slowNote ? "opacity-100" : "opacity-0"
-          }`}
-        >
-          {slowNote || "Loading assets..."}
-        </p>
-      </div>
+      <svg
+        xmlns="http://www.w3.org/2000/svg"
+        viewBox="0 0 40 14"
+        className="h-auto w-[min(78vw,540px)] overflow-hidden"
+        aria-label="Loading"
+      >
+        <rect
+          ref={loadRectRef}
+          id="load"
+          x="0"
+          y="11.5"
+          height="10"
+          width="40"
+          fill="#F4F2EE"
+          strokeWidth="0"
+        />
+        <path
+          id="mask"
+          fill="#0A0A0B"
+          strokeWidth="0"
+          d="M0 0v14h40V0zm9 2.64c.44 0 .84.08 1.2.22.36.15.64.37.86.66.22.3.35.61.39.96.04.34.06.94.06 1.8v1.44c0 .84-.02 1.43-.06 1.78a1.99 1.99 0 01-1.21 1.62c-.36.16-.78.24-1.25.24a3.2 3.2 0 01-1.2-.22 2 2 0 01-1.25-1.62c-.04-.34-.06-.94-.06-1.8V6.28c0-.84.02-1.43.05-1.78a2.02 2.02 0 011.22-1.63c.36-.15.77-.23 1.24-.23zm25.73 0c.63 0 1.16.13 1.58.4.42.26.7.57.83.93.12.36.19.88.19 1.57v.36h-2.18v-.76c0-.48-.02-.78-.06-.9-.04-.12-.14-.18-.3-.18-.13 0-.22.05-.27.15-.05.1-.07.37-.07.8v4.01c0 .38.02.63.07.75.05.11.15.17.29.17.16 0 .27-.06.32-.2.06-.13.09-.4.09-.78v-1h-.44V6.7h2.55v4.5h-1.37l-.2-.6c-.15.25-.34.45-.57.58-.22.13-.49.19-.8.19a2.1 2.1 0 01-1.74-.93 2.09 2.09 0 01-.32-.82 9.97 9.97 0 01-.06-1.3V5.84c0-.8.05-1.38.13-1.74.09-.36.33-.7.74-1 .41-.3.94-.45 1.59-.45zm-32.06.18h2.18V9.5h1.32v1.67h-3.5zm10.27 0h3.14l1.25 8.36H15.1l-.1-1.5h-.79l-.13 1.5h-2.25zm4.76 0h1.63c1.05 0 1.76.05 2.13.14a1.5 1.5 0 011.2 1.21c.05.27.08.8.08 1.6V8.7c0 .75-.04 1.25-.11 1.5-.07.26-.2.46-.37.6-.17.14-.39.24-.65.3s-.65.08-1.17.08H17.7zm5.85 0h2.18v8.36h-2.18zm3.06 0h1.82l1.22 3.76V2.82h1.82v8.36h-1.91l-1.13-3.8v3.8H26.6zM9 4.06a.3.3 0 00-.27.13c-.06.09-.09.35-.09.78v3.9c0 .49.02.79.06.9.04.12.13.17.28.17.15 0 .24-.06.28-.2.04-.12.06-.44.06-.93V4.97c0-.4-.02-.64-.06-.75-.04-.1-.13-.16-.27-.16zm10.87.19v5.5c.3 0 .5-.06.57-.18.08-.13.11-.47.11-1.03V5.29c0-.38 0-.62-.03-.73a.34.34 0 00-.17-.23 1.04 1.04 0 00-.48-.08zm-5.28.44c-.22 1.6-.36 2.77-.41 3.5h.74a98.4 98.4 0 01-.33-3.5z"
+        />
+        <g id="outline" fill="none" stroke="#F4F2EE" strokeWidth="0.12">
+          <path d="M4.85 2.82V9.5h1.32v1.67h-3.5V2.82z" />
+          <path d="M11.51 7.72q0 1.26-.06 1.78-.06.53-.37.96-.31.43-.85.67-.53.23-1.24.23-.67 0-1.2-.22-.54-.22-.86-.66-.33-.44-.4-.96-.05-.51-.05-1.8V6.28q0-1.26.05-1.78.07-.53.38-.96.31-.43.84-.67.53-.23 1.24-.23.67 0 1.2.22.54.22.87.66.33.44.39.96.06.51.06 1.8zM9.33 4.97q0-.59-.06-.75-.07-.16-.27-.16-.17 0-.26.13t-.09.78v3.9q0 .73.06.9.06.17.28.17.22 0 .28-.2.06-.19.06-.93z" />
+          <path d="M16.08 2.82l1.25 8.36H15.1l-.1-1.5h-.79l-.13 1.5h-2.25l1.1-8.36zM14.93 8.2q-.16-1.42-.33-3.51-.33 2.4-.41 3.5z" />
+          <path d="M17.7 2.82h1.63q1.57 0 2.13.14.56.15.84.48.3.33.37.74.07.4.07 1.59V8.7q0 1.12-.11 1.5-.1.38-.37.6-.26.21-.65.3-.39.08-1.17.08H17.7zm2.18 1.43v5.5q.47 0 .57-.18.11-.2.11-1.03V5.29q0-.57-.03-.73-.04-.16-.17-.23-.13-.08-.48-.08z" />
+          <path d="M25.73 2.82v8.36h-2.18V2.82z" />
+          <path d="M31.47 2.82v8.36h-1.91l-1.13-3.8v3.8H26.6V2.82h1.82l1.22 3.76V2.82z" />
+          <path d="M37.33 5.9h-2.18v-.76q0-.72-.06-.9-.06-.18-.3-.18-.2 0-.27.15-.07.16-.07.8v4.01q0 .57.07.75.07.17.29.17.24 0 .32-.2.09-.2.09-.78v-1h-.44V6.7h2.55v4.5h-1.37l-.2-.6q-.23.38-.57.58-.33.19-.8.19-.54 0-1.02-.26-.48-.27-.72-.67-.25-.39-.31-.82-.07-.43-.07-1.3V5.84q0-1.2.13-1.74t.74-1q.62-.45 1.59-.45.95 0 1.58.4.63.39.83.93.19.54.19 1.56z" />
+        </g>
+      </svg>
     </div>
   );
 }

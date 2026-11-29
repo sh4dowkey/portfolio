@@ -59,7 +59,7 @@ export function SceneCanvas() {
         shadows
         frameloop={isVisible ? "always" : "never"}
         dpr={qualityTier === "high" ? [1, 1.75] : [1, 1.25]}
-        camera={{ fov: 38, near: 0.1, far: 60, position: [0, 0.28, 6.5] }}
+        camera={{ fov: 38, near: 0.1, far: 200, position: [0, 0.28, 6.5] }}
         gl={{
           alpha: false,
           antialias: true,

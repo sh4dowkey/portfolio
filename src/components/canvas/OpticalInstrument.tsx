@@ -116,6 +116,17 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
   const rimLightRef = useRef<THREE.PointLight>(null);
   const warmAccentLightRef = useRef<THREE.PointLight>(null);
   const wordmarkMeshRef = useRef<THREE.Mesh>(null);
+  const orbitGroupRef = useRef<THREE.Group>(null);
+  const ring1Ref = useRef<THREE.Mesh>(null);
+  const ring2Ref = useRef<THREE.Mesh>(null);
+  const ring3Ref = useRef<THREE.Mesh>(null);
+  const facetRefs = useRef<(THREE.Mesh | null)[]>([]);
+  const particlesRef = useRef<THREE.Points>(null);
+  const particlesMatRef = useRef<THREE.PointsMaterial>(null);
+  const hoverEnergyRef = useRef(0);
+  const orbitPhaseRef = useRef(0);
+  const recCamTargetRef = useRef(new THREE.Vector3());
+  const recLookTargetRef = useRef(new THREE.Vector3());
 
   const bgColorRef = useRef<THREE.Color>(null);
   const fogRef = useRef<THREE.Fog>(null);
@@ -194,7 +205,26 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
       pinCylinder: new THREE.CylinderGeometry(0.048, 0.048, 1.32, 24),
       keyBlock: new THREE.BoxGeometry(0.16, 0.08, 0.42),
       wordmarkPlane: new THREE.PlaneGeometry(7.2, 1.8),
+      orbitRing1: new THREE.TorusGeometry(1.52, 0.014, 18, 96),
+      orbitRing2: new THREE.TorusGeometry(2.05, 0.011, 18, 112),
+      orbitRing3: new THREE.TorusGeometry(2.58, 0.008, 18, 128),
+      crystalFacet: new THREE.OctahedronGeometry(0.24, 0),
     };
+  }, []);
+
+  const particleGeo = useMemo(() => {
+    const count = 90;
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const theta = i * 2.39996323; // golden angle
+      const radius = 1.6 + ((i * 37) % 100) * 0.032;
+      positions[i * 3] = Math.cos(theta) * radius;
+      positions[i * 3 + 1] = (((i * 53) % 100) / 100 - 0.5) * 3.8;
+      positions[i * 3 + 2] = -1.4 - ((i * 29) % 100) * 0.052;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    return geo;
   }, []);
 
   const materials = useMemo(() => {
@@ -205,6 +235,7 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             transmission: 0.92,
             opacity: 1,
             transparent: true,
+            depthWrite: false,
             roughness: 0.04,
             metalness: 0.02,
             ior: 1.52,
@@ -219,6 +250,7 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             color: new THREE.Color("#e8eef8"),
             opacity: 0.54,
             transparent: true,
+            depthWrite: false,
             roughness: 0.07,
             metalness: 0.1,
             ior: 1.5,
@@ -243,15 +275,23 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
       envMapIntensity: 1.4,
     });
 
-    return { glass, obsidian, titanium };
+    const terracotta = new THREE.MeshStandardMaterial({
+      color: new THREE.Color("#C85A32"),
+      roughness: 0.28,
+      metalness: 0.72,
+      envMapIntensity: 1.25,
+    });
+
+    return { glass, obsidian, titanium, terracotta };
   }, [qualityTier]);
 
   useEffect(() => {
     return () => {
       wordmarkTexture.dispose();
+      particleGeo.dispose();
       Object.values(geometries).forEach((g) => g.dispose());
     };
-  }, [geometries, wordmarkTexture]);
+  }, [geometries, particleGeo, wordmarkTexture]);
 
   useEffect(() => {
     return () => {
@@ -265,24 +305,48 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
     const t = state.clock.getElapsedTime();
 
     // Decay click harmonic impulse
-    sceneMotionRefs.pulseImpulse = THREE.MathUtils.lerp(
+    sceneMotionRefs.pulseImpulse = THREE.MathUtils.damp(
       sceneMotionRefs.pulseImpulse,
       0,
-      1 - Math.exp(-3.4 * dt)
+      3.4,
+      dt
     );
     const pulse = sceneMotionRefs.pulseImpulse;
 
+    hoverEnergyRef.current = THREE.MathUtils.damp(
+      hoverEnergyRef.current,
+      sceneMotionRefs.contactHover ? 1 : 0,
+      5.5,
+      dt
+    );
+    const hoverEnergy = hoverEnergyRef.current;
+
+    const rStart = THREE.MathUtils.clamp(
+      sceneMotionRefs.sectionBounds.recordStart,
+      0.7,
+      0.9
+    );
+    const recBlend = THREE.MathUtils.smoothstep(p, rStart - 0.06, rStart + 0.02);
+    const recT = THREE.MathUtils.clamp(
+      (p - rStart) / Math.max(1 - rStart, 0.08),
+      0,
+      1
+    );
+    const closeT = THREE.MathUtils.smoothstep(recT, 0.55, 1.0);
+
     // Original background & fog color interpolation + sRGB perceptual contrast lock
     if (bgColorRef.current) {
+      const stoneFadeStart = Math.max(0.68, rStart - 0.06);
+      const stoneFadeEnd = Math.min(0.95, rStart + 0.03);
       if (p < 0.15) {
         bgColorRef.current.copy(BONE_COLOR);
       } else if (p < 0.33) {
         const k = (p - 0.15) / 0.18;
         bgColorRef.current.copy(BONE_COLOR).lerp(OBSIDIAN_COLOR, k);
-      } else if (p < 0.8) {
+      } else if (p < stoneFadeStart) {
         bgColorRef.current.copy(OBSIDIAN_COLOR);
-      } else if (p < 0.93) {
-        const k = (p - 0.8) / 0.13;
+      } else if (p < stoneFadeEnd) {
+        const k = (p - stoneFadeStart) / Math.max(stoneFadeEnd - stoneFadeStart, 0.01);
         bgColorRef.current.copy(OBSIDIAN_COLOR).lerp(STONE_COLOR, k);
       } else {
         bgColorRef.current.copy(STONE_COLOR);
@@ -325,8 +389,31 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
     cameraPath.getPointAt(p, camTarget);
     lookPath.getPointAt(p, lookTarget);
 
+    // Extended Record & Contact Closing Monument camera choreography
+    if (recBlend > 0.001) {
+      const xScale = isMobile ? 0.5 : 1;
+      const orbitAngle = recT * Math.PI * 0.85;
+      const pushZ = THREE.MathUtils.lerp(
+        isMobile ? 6.8 : 5.6,
+        isMobile ? 4.9 : 3.9,
+        closeT
+      );
+      recCamTargetRef.current.set(
+        THREE.MathUtils.lerp(Math.sin(orbitAngle) * 1.9 * xScale, 0.0, closeT),
+        THREE.MathUtils.lerp(0.35 - recT * 0.18, 0.14, closeT),
+        pushZ
+      );
+      recLookTargetRef.current.set(
+        THREE.MathUtils.lerp(isMobile ? 0 : 0.45, 0.0, closeT),
+        THREE.MathUtils.lerp(-0.08, 0.04, closeT),
+        -0.15
+      );
+      camTarget.lerp(recCamTargetRef.current, recBlend);
+      lookTarget.lerp(recLookTargetRef.current, recBlend);
+    }
+
     if (activeCam instanceof THREE.PerspectiveCamera) {
-      const targetFov =
+      const baseFov =
         p < 0.15
           ? 38
           : p < 0.45
@@ -338,6 +425,8 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             : p < 0.82
               ? 34
               : 38;
+      const closingFov = THREE.MathUtils.lerp(40, 32, closeT);
+      const targetFov = THREE.MathUtils.lerp(baseFov, closingFov, recBlend);
       if (Math.abs(activeCam.fov - targetFov) > 0.04) {
         activeCam.fov = THREE.MathUtils.lerp(
           activeCam.fov,
@@ -398,21 +487,27 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
 
     // Original sculpture placement & scroll-linked rotation (no left/right dodging)
     if (assemblyRef.current) {
-      const heroBiasX =
+      const baseBiasX =
         p < 0.22
           ? THREE.MathUtils.lerp(isMobile ? 0.1 : 1.08, 0.18, p / 0.22)
-          : p > 0.8
-            ? THREE.MathUtils.lerp(
-                0.18,
-                isMobile ? 0.15 : 1.35,
-                (p - 0.8) / 0.2
-              )
-            : 0.18;
+          : 0.18;
+      // During Operational Record, frame cleanly in depth/right-negative space, then converge to center behind Contact
+      const recBiasX = THREE.MathUtils.lerp(
+        isMobile ? 0.1 : 1.15,
+        0.0,
+        closeT
+      );
+      const heroBiasX = THREE.MathUtils.lerp(baseBiasX, recBiasX, recBlend);
 
-      const heroBiasY =
+      const baseBiasY =
         p < 0.22
           ? THREE.MathUtils.lerp(isMobile ? 0.68 : 0.58, 0.05, p / 0.22)
           : 0.05;
+      const heroBiasY = THREE.MathUtils.lerp(
+        baseBiasY,
+        THREE.MathUtils.lerp(-0.08, 0.08, closeT),
+        recBlend
+      );
 
       assemblyRef.current.position.x = THREE.MathUtils.lerp(
         assemblyRef.current.position.x,
@@ -422,13 +517,13 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
       assemblyRef.current.position.y = THREE.MathUtils.lerp(
         assemblyRef.current.position.y,
         heroBiasY +
-          (reducedMotion ? 0 : Math.sin(t * 0.65) * 0.04) +
+          (reducedMotion ? 0 : Math.sin(t * 0.65) * (0.04 + recBlend * 0.035)) +
           pulse * 0.12,
         1 - Math.exp(-5.5 * dt)
       );
       assemblyRef.current.position.z = THREE.MathUtils.lerp(
         assemblyRef.current.position.z,
-        0,
+        recBlend * THREE.MathUtils.lerp(-0.9, -0.35, closeT),
         1 - Math.exp(-5.5 * dt)
       );
 
@@ -438,8 +533,11 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
               THREE.MathUtils.clamp((p - 0.45) / 0.37, 0, 1) * Math.PI
             )
           : 0;
-      const targetScale =
+      const baseScale =
         (isMobile ? 0.66 : 0.92) * (1 - showcaseDim * 0.22 + pulse * 0.05);
+      const recScale =
+        (isMobile ? 0.56 : 0.82) * THREE.MathUtils.lerp(0.86, 1.0, closeT);
+      const targetScale = THREE.MathUtils.lerp(baseScale, recScale, recBlend);
       assemblyRef.current.scale.setScalar(
         THREE.MathUtils.lerp(
           assemblyRef.current.scale.x,
@@ -451,15 +549,17 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
       const targetRotY =
         -0.38 +
         p * 1.48 +
+        recT * 1.15 +
         morphFan * 0.45 +
         sceneMotionRefs.dragOrbitX * 1.25 +
-        (reducedMotion ? 0 : sceneMotionRefs.pointerX * 0.16);
+        (reducedMotion ? 0 : sceneMotionRefs.pointerX * (0.16 + recBlend * 0.14));
       const targetRotX =
         0.18 -
         p * 0.42 +
+        recT * 0.24 +
         morphLock * 0.25 +
         sceneMotionRefs.dragOrbitY * 0.75 +
-        (reducedMotion ? 0 : -sceneMotionRefs.pointerY * 0.11);
+        (reducedMotion ? 0 : -sceneMotionRefs.pointerY * (0.11 + recBlend * 0.1));
 
       assemblyRef.current.rotation.y = THREE.MathUtils.lerp(
         assemblyRef.current.rotation.y,
@@ -586,19 +686,156 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
     }
 
     if (rimLightRef.current && warmAccentLightRef.current) {
-      const inShowcase = p > 0.48 && p < 0.8;
+      const inShowcase = p > 0.48 && p < rStart - 0.04;
       rimColorRef.current.set(
-        activeStudySlug === "threat-intel-platform" && inShowcase
-          ? "#e88a68"
-          : activeStudySlug === "crawlx" && inShowcase
-            ? "#8ab4f8"
-            : "#d7e3f5"
+        recBlend > 0.4
+          ? hoverEnergy > 0.1
+            ? "#e88a68"
+            : "#f2d3ba"
+          : activeStudySlug === "threat-intel-platform" && inShowcase
+            ? "#e88a68"
+            : activeStudySlug === "crawlx" && inShowcase
+              ? "#8ab4f8"
+              : "#d7e3f5"
       );
       rimLightRef.current.color.copy(rimColorRef.current);
       rimLightRef.current.intensity =
-        (inShowcase ? 3.8 : 1.8 + plungeCurve * 14) + pulse * 10;
+        (inShowcase ? 3.8 : 1.8 + plungeCurve * 14) +
+        recBlend * (3.2 + closeT * 2.5) +
+        hoverEnergy * 4.5 +
+        pulse * 10;
       warmAccentLightRef.current.intensity =
-        (inShowcase ? 1.6 : 2.4 + plungeCurve * 9) + pulse * 6;
+        (inShowcase ? 1.6 : 2.4 + plungeCurve * 9) +
+        recBlend * (2.6 + closeT * 2.4) +
+        hoverEnergy * 5.0 +
+        pulse * 6;
+    }
+
+    // Concentric orbital rings, floating crystal facets & orbital particles (Record -> Closing Monument)
+    orbitPhaseRef.current += dt * (1 + hoverEnergy * 1.45);
+    const orbitPhase = orbitPhaseRef.current;
+
+    if (orbitGroupRef.current) {
+      const targetRingScale = Math.max(
+        0.0001,
+        (isMobile ? 0.64 : 0.94) *
+          recBlend *
+          THREE.MathUtils.lerp(1.06, 0.88, closeT)
+      );
+      const nextRingScale = THREE.MathUtils.damp(
+        orbitGroupRef.current.scale.x,
+        targetRingScale,
+        4.5,
+        dt
+      );
+      orbitGroupRef.current.scale.setScalar(nextRingScale);
+      orbitGroupRef.current.position.x = THREE.MathUtils.damp(
+        orbitGroupRef.current.position.x,
+        THREE.MathUtils.lerp(isMobile ? 0.05 : 0.95, 0.0, closeT) +
+          (reducedMotion ? 0 : sceneMotionRefs.pointerX * 0.14),
+        4.5,
+        dt
+      );
+      orbitGroupRef.current.position.y = THREE.MathUtils.damp(
+        orbitGroupRef.current.position.y,
+        THREE.MathUtils.lerp(-0.05, 0.08, closeT) +
+          (reducedMotion ? 0 : sceneMotionRefs.pointerY * 0.1),
+        4.5,
+        dt
+      );
+      orbitGroupRef.current.position.z = -1.1;
+
+      if (ring1Ref.current) {
+        ring1Ref.current.rotation.x = THREE.MathUtils.damp(
+          ring1Ref.current.rotation.x,
+          0.55 + recT * 1.4 + orbitPhase * 0.14,
+          4.5,
+          dt
+        );
+        ring1Ref.current.rotation.y = THREE.MathUtils.damp(
+          ring1Ref.current.rotation.y,
+          -0.35 + orbitPhase * 0.22,
+          4.5,
+          dt
+        );
+      }
+      if (ring2Ref.current) {
+        ring2Ref.current.rotation.x = THREE.MathUtils.damp(
+          ring2Ref.current.rotation.x,
+          -0.68 + orbitPhase * 0.11,
+          4.5,
+          dt
+        );
+        ring2Ref.current.rotation.z = THREE.MathUtils.damp(
+          ring2Ref.current.rotation.z,
+          0.42 + recT * 1.8 - orbitPhase * 0.18,
+          4.5,
+          dt
+        );
+      }
+      if (ring3Ref.current) {
+        ring3Ref.current.rotation.y = THREE.MathUtils.damp(
+          ring3Ref.current.rotation.y,
+          0.72 - recT * 1.2 + orbitPhase * 0.09,
+          4.5,
+          dt
+        );
+        ring3Ref.current.rotation.z = THREE.MathUtils.damp(
+          ring3Ref.current.rotation.z,
+          -0.25 + orbitPhase * 0.12,
+          4.5,
+          dt
+        );
+      }
+    }
+
+    facetRefs.current.forEach((mesh, i) => {
+      if (!mesh) return;
+      const angle = (i / 5) * Math.PI * 2 + recT * 1.2 + orbitPhase * 0.12;
+      const rad = THREE.MathUtils.lerp(2.7, 1.9, closeT) * (isMobile ? 0.68 : 1);
+      mesh.position.x = THREE.MathUtils.damp(
+        mesh.position.x,
+        Math.cos(angle) * rad + sceneMotionRefs.pointerX * (0.12 + i * 0.03),
+        4.5,
+        dt
+      );
+      mesh.position.y = THREE.MathUtils.damp(
+        mesh.position.y,
+        Math.sin(angle * 1.3) * 1.05 + Math.sin(t * 0.8 + i) * 0.12,
+        4.5,
+        dt
+      );
+      mesh.position.z = -1.8 - (i % 3) * 0.75;
+      mesh.rotation.x = t * 0.28 + i;
+      mesh.rotation.y = t * 0.35 - i * 0.6;
+      const targetFacetScale = Math.max(
+        0.0001,
+        recBlend * (0.65 + (i % 2) * 0.3)
+      );
+      mesh.scale.setScalar(
+        THREE.MathUtils.damp(mesh.scale.x, targetFacetScale, 4.5, dt)
+      );
+    });
+
+    if (particlesRef.current && particlesMatRef.current) {
+      particlesMatRef.current.opacity = THREE.MathUtils.damp(
+        particlesMatRef.current.opacity,
+        0.36 * recBlend,
+        4.5,
+        dt
+      );
+      particlesRef.current.rotation.y = THREE.MathUtils.damp(
+        particlesRef.current.rotation.y,
+        recT * 0.45 + orbitPhase * 0.025 + sceneMotionRefs.pointerX * 0.08,
+        4.5,
+        dt
+      );
+      particlesRef.current.rotation.x = THREE.MathUtils.damp(
+        particlesRef.current.rotation.x,
+        sceneMotionRefs.pointerY * 0.05,
+        4.5,
+        dt
+      );
     }
 
     if (shadowMatRef.current) {
@@ -664,14 +901,16 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
       </mesh>
 
       {/* Cantilevered Crystal-Glass, Obsidian & Brushed Titanium Instrument */}
-      <group ref={assemblyRef}>
-        <group ref={spineRef}>
+      <group ref={assemblyRef} frustumCulled={false}>
+        <group ref={spineRef} frustumCulled={false}>
           <mesh
             geometry={geometries.ribMain}
             material={materials.obsidian}
             rotation={[0.18, -0.22, 0.34]}
             castShadow
             receiveShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
           <mesh
             geometry={geometries.ribCross}
@@ -680,6 +919,8 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             rotation={[-0.3, 0.45, -0.18]}
             castShadow
             receiveShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
           <mesh
             geometry={geometries.collarRing}
@@ -687,6 +928,8 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             position={[-0.12, 0.05, -0.04]}
             rotation={[0.42, 0.24, 0]}
             castShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
           <mesh
             geometry={geometries.pinCylinder}
@@ -694,6 +937,8 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             position={[0.48, 0.12, 0.05]}
             rotation={[Math.PI * 0.44, 0, -0.32]}
             castShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
           <mesh
             geometry={geometries.pinCylinder}
@@ -701,6 +946,8 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             position={[-0.45, -0.14, 0.14]}
             rotation={[Math.PI * 0.48, 0.25, 0.18]}
             castShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
 
           {Array.from({ length: KEY_COUNT }).map((_, i) => (
@@ -712,15 +959,19 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
               geometry={geometries.keyBlock}
               material={i % 2 === 0 ? materials.titanium : materials.obsidian}
               castShadow
+              frustumCulled={false}
+              renderOrder={1}
             />
           ))}
         </group>
 
-        <group ref={wingUpperRef}>
+        <group ref={wingUpperRef} frustumCulled={false}>
           <mesh
             geometry={geometries.finLarge}
             material={materials.glass}
             castShadow
+            frustumCulled={false}
+            renderOrder={2}
           />
           <mesh
             geometry={geometries.ribCross}
@@ -728,14 +979,18 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             position={[-0.35, -0.28, -0.08]}
             scale={[0.82, 0.52, 0.45]}
             castShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
         </group>
 
-        <group ref={wingMidRef}>
+        <group ref={wingMidRef} frustumCulled={false}>
           <mesh
             geometry={geometries.finMid}
             material={materials.glass}
             castShadow
+            frustumCulled={false}
+            renderOrder={2}
           />
           <mesh
             geometry={geometries.ribCross}
@@ -743,17 +998,72 @@ export function OpticalInstrument({ isMobile }: { isMobile: boolean }) {
             position={[0.15, 0.18, -0.09]}
             scale={[0.7, 0.45, 0.42]}
             castShadow
+            frustumCulled={false}
+            renderOrder={1}
           />
         </group>
 
-        <group ref={wingLowerRef}>
+        <group ref={wingLowerRef} frustumCulled={false}>
           <mesh
             geometry={geometries.finSmall}
             material={materials.glass}
             castShadow
+            frustumCulled={false}
+            renderOrder={2}
           />
         </group>
       </group>
+
+      {/* Concentric Glass/Metal Orbital Rings & Crystal Facets (Record -> Closing Monument) */}
+      <group ref={orbitGroupRef} scale={0.0001} frustumCulled={false}>
+        <mesh
+          ref={ring1Ref}
+          geometry={geometries.orbitRing1}
+          material={materials.titanium}
+          frustumCulled={false}
+          renderOrder={3}
+        />
+        <mesh
+          ref={ring2Ref}
+          geometry={geometries.orbitRing2}
+          material={materials.glass}
+          frustumCulled={false}
+          renderOrder={3}
+        />
+        <mesh
+          ref={ring3Ref}
+          geometry={geometries.orbitRing3}
+          material={materials.terracotta}
+          frustumCulled={false}
+          renderOrder={3}
+        />
+      </group>
+
+      {Array.from({ length: 5 }).map((_, i) => (
+        <mesh
+          key={`facet-${i}`}
+          ref={(el) => {
+            facetRefs.current[i] = el;
+          }}
+          geometry={geometries.crystalFacet}
+          material={materials.glass}
+          scale={0.0001}
+          frustumCulled={false}
+          renderOrder={2}
+        />
+      ))}
+
+      <points ref={particlesRef} geometry={particleGeo} frustumCulled={false}>
+        <pointsMaterial
+          ref={particlesMatRef}
+          color="#111111"
+          size={0.036}
+          transparent
+          opacity={0}
+          sizeAttenuation
+          depthWrite={false}
+        />
+      </points>
 
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}

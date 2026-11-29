@@ -63,6 +63,7 @@ export const sceneMotionRefs = {
   dragOrbitY: 0,
   isDragging: false,
   pulseImpulse: 0,
+  contactHover: false,
   /** Scroll progress bounds (0..1) of key sections measured dynamically on layout/resize */
   sectionBounds: {
     plungeStart: 0.16,

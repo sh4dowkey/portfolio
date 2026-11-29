@@ -1,14 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import gsap from "gsap";
+import type Lenis from "lenis";
 import {
   sceneMotionRefs,
   useSceneStore,
   type ActiveNavSection,
 } from "@/store/useSceneStore";
+import {
+  SMOOTH_SCROLL_OPTIONS,
+  scrollToTarget,
+  useLenis,
+} from "@/components/layout/SmoothScrollProvider";
 import { MagneticLink } from "@/components/ui/MagneticLink";
 import { ResumeModal } from "@/components/layout/ResumeModal";
 
@@ -22,14 +27,27 @@ const DESKTOP_NAV_ITEMS: {
   { id: "contact", label: "CONTACT", hash: "#contact" },
 ];
 
+const MOBILE_NAV_ITEMS: {
+  index: string;
+  label: string;
+  hash: string;
+}[] = [
+  { index: "01", label: "WORK", hash: "#work" },
+  { index: "02", label: "RECORD", hash: "#record" },
+  { index: "03", label: "CONTACT", hash: "#contact" },
+];
+
 export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
   const headerSurface = useSceneStore((s) => s.headerSurface);
   const activeNavSection = useSceneStore((s) => s.activeNavSection);
+  const preloaderDone = useSceneStore((s) => s.preloaderDone);
   const setResumeOpen = useSceneStore((s) => s.setResumeOpen);
+  const lenis = useLenis();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
   const isHome = pathname === "/";
   const isDark = forceDark || (isHome && headerSurface === "obsidian");
+  const navHidden = isHome && !preloaderDone;
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const navWrapRef = useRef<HTMLElement>(null);
@@ -37,6 +55,55 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
   const itemRefs = useRef<
     Partial<Record<Exclude<ActiveNavSection, "home">, HTMLSpanElement | null>>
   >({});
+
+  const getActiveLenis = (): Lenis | null => {
+    if (lenis) return lenis;
+    if (typeof window !== "undefined") {
+      return (window as unknown as { __lenis?: Lenis }).__lenis ?? null;
+    }
+    return null;
+  };
+
+  const handleSmoothNav = (
+    e: React.MouseEvent<HTMLElement>,
+    hash: string
+  ) => {
+    if (!isHome) return;
+    e.preventDefault();
+    const isTop = hash === "#home";
+    const targetEl = isTop
+      ? 0
+      : (document.querySelector(hash) as HTMLElement | null);
+    if (targetEl === null && !isTop) return;
+
+    const active = getActiveLenis();
+    if (active) {
+      active.start();
+      active.scrollTo(targetEl as number | HTMLElement, {
+        offset: isTop ? 0 : -24,
+        ...SMOOTH_SCROLL_OPTIONS,
+      });
+      return;
+    }
+    scrollToTarget(targetEl as number | HTMLElement, isTop ? 0 : -24);
+  };
+
+  // Lock body & Lenis scroll while mobile drawer is open
+  useEffect(() => {
+    const active = lenis ?? (window as unknown as { __lenis?: Lenis }).__lenis;
+    if (drawerOpen) {
+      document.body.style.overflow = "hidden";
+      active?.stop();
+    } else {
+      document.body.style.overflow = "";
+      if (useSceneStore.getState().preloaderDone) {
+        active?.start();
+      }
+    }
+    return () => {
+      document.body.style.overflow = "";
+    };
+  }, [drawerOpen, lenis]);
 
   useEffect(() => {
     if (!drawerOpen) return;
@@ -92,21 +159,28 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
   const mutedClass = isDark
     ? "text-[#C8CDD6] hover:text-[#F4F2EE]"
     : "text-[#4A4D55] hover:text-[#111111]";
-  const headerScrim = isDark
-    ? "bg-[#09090B]/92 backdrop-blur-md border-b border-white/[0.08]"
-    : headerSurface === "stone" && isHome
-      ? "bg-[#ECEAE3]/92 backdrop-blur-md border-b border-black/[0.06]"
-      : "bg-[#F2F0EB]/92 backdrop-blur-md border-b border-black/[0.06]";
+  const headerScrim = drawerOpen
+    ? "bg-transparent border-b border-transparent"
+    : isDark
+      ? "bg-[#09090B]/92 backdrop-blur-md border-b border-white/[0.08]"
+      : headerSurface === "stone" && isHome
+        ? "bg-[#ECEAE3]/92 backdrop-blur-md border-b border-black/[0.06]"
+        : "bg-[#F2F0EB]/92 backdrop-blur-md border-b border-black/[0.06]";
 
   return (
     <>
       <header
-        className={`pointer-events-none fixed inset-x-0 top-0 z-40 transition-colors duration-150 ${headerScrim}`}
+        aria-hidden={navHidden}
+        className={`pointer-events-none fixed inset-x-0 top-0 z-50 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${headerScrim} ${
+          navHidden ? "invisible opacity-0" : "visible opacity-100"
+        }`}
       >
         {/* Top-edge hairline scroll progress indicator */}
         {isHome && (
           <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-transparent"
+            className={`pointer-events-none absolute inset-x-0 top-0 h-[2px] overflow-hidden bg-transparent transition-opacity duration-200 ${
+              drawerOpen ? "opacity-0" : "opacity-100"
+            }`}
             aria-hidden="true"
           >
             <div
@@ -120,7 +194,13 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
         <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between px-5 sm:px-8 lg:px-12">
           <MagneticLink
             href={isHome ? "#home" : "/"}
-            className={`pointer-events-auto font-mono text-xs tracking-[0.18em] uppercase transition-colors duration-150 ${inkClass}`}
+            onClick={(e) => {
+              if (drawerOpen) setDrawerOpen(false);
+              handleSmoothNav(e, "#home");
+            }}
+            className={`${navHidden ? "pointer-events-none" : "pointer-events-auto"} font-mono text-xs tracking-[0.18em] uppercase transition-colors duration-200 ${
+              drawerOpen ? "text-[#F4F2EE]" : inkClass
+            }`}
           >
             PORTFOLIO
           </MagneticLink>
@@ -128,7 +208,7 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
           <nav
             ref={navWrapRef}
             aria-label="Primary navigation"
-            className="pointer-events-auto relative hidden items-center gap-8 py-1 md:flex"
+            className={`${navHidden ? "pointer-events-none" : "pointer-events-auto"} relative hidden items-center gap-8 py-1 md:flex`}
           >
             {DESKTOP_NAV_ITEMS.map((item) => {
               const isActive = isHome && activeNavSection === item.id;
@@ -142,6 +222,7 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
                 >
                   <MagneticLink
                     href={isHome ? item.hash : `/${item.hash}`}
+                    onClick={(e) => handleSmoothNav(e, item.hash)}
                     className={`font-mono text-xs tracking-[0.16em] uppercase transition-colors duration-150 ${
                       isActive ? inkClass : mutedClass
                     }`}
@@ -173,80 +254,159 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
             </button>
           </nav>
 
+          {/* Morphing 2-bar Hamburger / X Button */}
           <button
             type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open navigation menu"
+            onClick={() => setDrawerOpen((prev) => !prev)}
+            aria-label={
+              drawerOpen ? "Close navigation menu" : "Open navigation menu"
+            }
             aria-expanded={drawerOpen}
-            className={`pointer-events-auto font-mono text-xs tracking-[0.16em] uppercase transition-colors md:hidden ${inkClass}`}
+            aria-controls="mobile-nav-drawer"
+            className={`${navHidden ? "pointer-events-none" : "pointer-events-auto"} relative flex h-10 w-10 items-center justify-center transition-colors duration-200 md:hidden ${
+              drawerOpen ? "text-[#F4F2EE]" : inkClass
+            }`}
           >
-            MENU
+            <span
+              className={`absolute h-[1.5px] w-5 bg-current transition-transform duration-[350ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                drawerOpen ? "translate-y-0 rotate-45" : "-translate-y-[3.5px]"
+              }`}
+              aria-hidden="true"
+            />
+            <span
+              className={`absolute h-[1.5px] w-5 bg-current transition-transform duration-[350ms] ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                drawerOpen ? "translate-y-0 -rotate-45" : "translate-y-[3.5px]"
+              }`}
+              aria-hidden="true"
+            />
           </button>
         </div>
       </header>
 
-      {drawerOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mobile navigation"
-          className="fixed inset-0 z-50 flex flex-col justify-between bg-[#09090B] px-6 py-8 text-[#F4F2EE] md:hidden"
-        >
-          <div className="flex items-center justify-between">
-            <span className="font-mono text-xs tracking-[0.18em] uppercase text-[#9BA0AA]">
-              PORTFOLIO
-            </span>
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(false)}
-              className="font-mono text-xs tracking-[0.16em] uppercase text-[#F4F2EE]"
-            >
-              CLOSE
-            </button>
-          </div>
+      {/* Always-mounted mobile curtain drawer for smooth open + close choreography */}
+      <div
+        id="mobile-nav-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-hidden={!drawerOpen}
+        aria-label="Mobile navigation"
+        className={`fixed inset-0 z-40 flex flex-col justify-between bg-[#0A0A0B]/95 px-6 pt-24 pb-10 text-[#F4F2EE] backdrop-blur-xl transition-all duration-[450ms] ease-[cubic-bezier(0.16,1,0.3,1)] md:hidden ${
+          drawerOpen
+            ? "pointer-events-auto opacity-100"
+            : "pointer-events-none opacity-0"
+        }`}
+        style={{
+          clipPath: drawerOpen ? "inset(0 0 0% 0)" : "inset(0 0 100% 0)",
+        }}
+      >
+        <nav aria-label="Mobile sections" className="my-auto flex flex-col">
+          {MOBILE_NAV_ITEMS.map((item, idx) => (
+            <div key={item.label} className="relative py-4">
+              <div className="overflow-hidden">
+                <a
+                  href={isHome ? item.hash : `/${item.hash}`}
+                  tabIndex={drawerOpen ? 0 : -1}
+                  onClick={(e) => {
+                    if (isHome) {
+                      e.preventDefault();
+                      setDrawerOpen(false);
+                      const targetEl = document.querySelector(
+                        item.hash
+                      ) as HTMLElement | null;
+                      if (targetEl) {
+                        const active = getActiveLenis();
+                        if (active) {
+                          setTimeout(() => {
+                            active.start();
+                            active.scrollTo(targetEl, {
+                              offset: -24,
+                              ...SMOOTH_SCROLL_OPTIONS,
+                            });
+                          }, 280);
+                        } else {
+                          scrollToTarget(targetEl, -24);
+                        }
+                      }
+                    } else {
+                      setDrawerOpen(false);
+                    }
+                  }}
+                  className={`flex items-baseline gap-4 text-3xl font-medium tracking-tight text-[#F4F2EE] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-[#D94E28] ${
+                    drawerOpen
+                      ? "translate-y-0 opacity-100"
+                      : "translate-y-full opacity-0"
+                  }`}
+                  style={{
+                    fontFamily: "var(--font-display)",
+                    transitionDelay: drawerOpen ? `${idx * 60 + 90}ms` : "0ms",
+                  }}
+                >
+                  <span className="font-mono text-xs tracking-[0.16em] text-[#C85A32]">
+                    {item.index} {"//"}
+                  </span>
+                  <span>{item.label}</span>
+                </a>
+              </div>
+              <span
+                className={`pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-white/10 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                  drawerOpen ? "scale-x-100" : "scale-x-0"
+                }`}
+                style={{
+                  transitionDelay: drawerOpen ? `${idx * 60 + 130}ms` : "0ms",
+                }}
+                aria-hidden="true"
+              />
+            </div>
+          ))}
 
-          <nav className="flex flex-col gap-6">
-            {[
-              { label: "Opening", href: isHome ? "#home" : "/" },
-              {
-                label: "Spatial Overview",
-                href: isHome ? "#plunge" : "/#plunge",
-              },
-              { label: "Case Studies", href: isHome ? "#work" : "/#work" },
-              {
-                label: "Record & Writing",
-                href: isHome ? "#record" : "/#record",
-              },
-              { label: "Contact", href: isHome ? "#contact" : "/#contact" },
-            ].map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                onClick={() => setDrawerOpen(false)}
-                className="text-3xl font-medium tracking-tight text-[#F4F2EE] transition-transform hover:translate-x-2"
-                style={{ fontFamily: "var(--font-display)" }}
+          <div className="relative py-4">
+            <div className="overflow-hidden">
+              <button
+                type="button"
+                tabIndex={drawerOpen ? 0 : -1}
+                onClick={() => {
+                  setDrawerOpen(false);
+                  setTimeout(() => {
+                    setResumeOpen(true);
+                  }, 260);
+                }}
+                className={`flex w-full items-baseline gap-4 text-left text-3xl font-medium tracking-tight text-[#D94E28] transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] hover:text-[#F4F2EE] ${
+                  drawerOpen
+                    ? "translate-y-0 opacity-100"
+                    : "translate-y-full opacity-0"
+                }`}
+                style={{
+                  fontFamily: "var(--font-display)",
+                  transitionDelay: drawerOpen ? "270ms" : "0ms",
+                }}
               >
-                {item.label}
-              </Link>
-            ))}
-            <button
-              type="button"
-              onClick={() => {
-                setDrawerOpen(false);
-                setResumeOpen(true);
+                <span className="font-mono text-xs tracking-[0.16em] text-[#9BA0AA]">
+                  04 {"//"}
+                </span>
+                <span>RESUME ↗</span>
+              </button>
+            </div>
+            <span
+              className={`pointer-events-none absolute inset-x-0 bottom-0 h-px origin-left bg-white/10 transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                drawerOpen ? "scale-x-100" : "scale-x-0"
+              }`}
+              style={{
+                transitionDelay: drawerOpen ? "310ms" : "0ms",
               }}
-              className="text-left text-3xl font-medium tracking-tight text-[#D94E28] transition-transform hover:translate-x-2"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              Resume →
-            </button>
-          </nav>
+              aria-hidden="true"
+            />
+          </div>
+        </nav>
 
-          <p className="font-mono text-[11px] tracking-[0.12em] uppercase text-[#9BA0AA]">
-            LINUX · SECURITY · SOFTWARE · APPLIED ML
-          </p>
-        </div>
-      )}
+        <p
+          className={`font-mono text-[11px] tracking-[0.14em] uppercase text-[#9BA0AA] transition-opacity duration-500 ${
+            drawerOpen ? "opacity-100" : "opacity-0"
+          }`}
+          style={{ transitionDelay: drawerOpen ? "320ms" : "0ms" }}
+        >
+          LINUX · SECURITY · SOFTWARE · APPLIED ML
+        </p>
+      </div>
 
       <ResumeModal />
     </>

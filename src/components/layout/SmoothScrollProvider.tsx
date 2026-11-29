@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -15,28 +15,41 @@ gsap.registerPlugin(ScrollTrigger);
 
 let activeLenis: Lenis | null = null;
 
-const SMOOTH_SCROLL_OPTIONS = {
-  duration: 1.8,
-  easing: (t: number) => 1 - Math.pow(1 - t, 4),
+const LenisContext = createContext<Lenis | null>(null);
+
+export function useLenis(): Lenis | null {
+  return useContext(LenisContext);
+}
+
+export const SMOOTH_SCROLL_OPTIONS = {
+  duration: 2.2,
+  easing: (t: number) => 1 - Math.pow(1 - t, 5),
 };
 
 export function scrollToTarget(
   target: string | number | HTMLElement,
   offset = 0
 ) {
-  if (activeLenis) {
-    activeLenis.scrollTo(target, { offset, ...SMOOTH_SCROLL_OPTIONS });
+  const instance =
+    activeLenis ??
+    (typeof window !== "undefined"
+      ? (window as unknown as { __lenis?: Lenis }).__lenis ?? null
+      : null);
+
+  if (instance) {
+    instance.start();
+    instance.scrollTo(target, { offset, ...SMOOTH_SCROLL_OPTIONS });
     return;
   }
   if (typeof target === "number") {
-    window.scrollTo({ top: target + offset, behavior: "auto" });
+    window.scrollTo({ top: target + offset, behavior: "smooth" });
     return;
   }
   const el =
     typeof target === "string" ? document.querySelector(target) : target;
   if (el) {
     const top = el.getBoundingClientRect().top + window.scrollY + offset;
-    window.scrollTo({ top, behavior: "auto" });
+    window.scrollTo({ top, behavior: "smooth" });
   }
 }
 
@@ -85,6 +98,8 @@ export function SmoothScrollProvider({
 }: {
   children: React.ReactNode;
 }) {
+  const [lenisInstance, setLenisInstance] = useState<Lenis | null>(null);
+
   useEffect(() => {
     const updateNativeScroll = () => {
       const maxScroll = Math.max(
@@ -155,12 +170,16 @@ export function SmoothScrollProvider({
     }
 
     const lenis = new Lenis({
-      lerp: 0.065,
+      lerp: 0.042,
       smoothWheel: true,
-      wheelMultiplier: 0.85,
-      touchMultiplier: 1.4,
+      wheelMultiplier: 0.52,
+      touchMultiplier: 0.9,
     });
     activeLenis = lenis;
+    (window as unknown as { __lenis?: Lenis }).__lenis = lenis;
+    const initRaf = requestAnimationFrame(() => {
+      setLenisInstance(lenis);
+    });
 
     if (!useSceneStore.getState().preloaderDone) {
       lenis.stop();
@@ -205,9 +224,9 @@ export function SmoothScrollProvider({
       const el = document.querySelector(hash);
       if (el) {
         e.preventDefault();
-        const offset = hash === "#record" ? -64 : 0;
+        lenis.start();
         lenis.scrollTo(el as HTMLElement, {
-          offset,
+          offset: hash === "#home" ? 0 : -24,
           ...SMOOTH_SCROLL_OPTIONS,
         });
       }
@@ -223,6 +242,7 @@ export function SmoothScrollProvider({
     ro.observe(document.body);
 
     return () => {
+      cancelAnimationFrame(initRaf);
       unsubPreloader();
       ro.disconnect();
       document.removeEventListener("click", handleAnchorClick);
@@ -230,9 +250,15 @@ export function SmoothScrollProvider({
       window.removeEventListener("scroll", updateNativeScroll);
       gsap.ticker.remove(tick);
       activeLenis = null;
+      delete (window as unknown as { __lenis?: Lenis }).__lenis;
+      setLenisInstance(null);
       lenis.destroy();
     };
   }, []);
 
-  return <>{children}</>;
+  return (
+    <LenisContext.Provider value={lenisInstance}>
+      {children}
+    </LenisContext.Provider>
+  );
 }

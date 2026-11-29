@@ -11,21 +11,28 @@ import "./globals.css";
 import { SmoothScrollProvider } from "@/components/layout/SmoothScrollProvider";
 
 export const metadata: Metadata = {
-  title: "PORTFOLIO — Systems, Security, Software & Intelligence",
-  description:
-    "Interactive 3D engineering portfolio spanning Linux infrastructure, security research, backend software systems, and applied machine learning.",
-  openGraph: {
-    title: "PORTFOLIO — Systems, Security, Software & Intelligence",
-    description:
-      "Interactive 3D engineering portfolio spanning Linux infrastructure, security research, backend software systems, and applied intelligence.",
-    type: "website",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://portfolio.vercel.app"
+  ),
+  title: { default: "Portfolio", template: "%s — Portfolio" },
+  description: "Selected engineering and security work.",
+  alternates: {
+    canonical: "/",
   },
+  openGraph: {
+    type: "website",
+    siteName: "Portfolio",
+    title: "Portfolio",
+    description: "Selected engineering and security work.",
+  },
+  twitter: { card: "summary_large_image", title: "Portfolio" },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#F2F0EB",
+  themeColor: "#0A0A0B",
 };
 
 export default function RootLayout({

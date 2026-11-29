@@ -298,7 +298,7 @@ export const EXPERIENCE_RECORDS = [
 
 export const CERTIFICATIONS = [
   {
-    title: "B.Tech in Computer Science (Cybersecurity Specialization)",
+    title: "B.Tech in Computer Science",
     issuer: "Graduated 2026",
   },
   {
@@ -328,7 +328,7 @@ export const WRITING_NOTES = [
 ];
 
 export const CONTACT_LINKS = [
-  { label: "GitHub", text: "@sh4dowkey", href: "https://github.com/sh4dowkey" },
+  { label: "GitHub", text: "Repositories", href: "https://github.com/sh4dowkey" },
   {
     label: "LinkedIn",
     text: "Profile",
