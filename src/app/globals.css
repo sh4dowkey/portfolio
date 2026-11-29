@@ -1,0 +1,70 @@
+@import "tailwindcss";
+
+@theme inline {
+  --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root {
+  --tone-bone: #F2F0EB;
+  --tone-stone: #ECEAE3;
+  --tone-obsidian: #09090B;
+  --ink-dark: #111111;
+  --ink-dark-muted: #4A4D55;
+  --ink-light: #F4F2EE;
+  --ink-light-muted: #9BA0AA;
+  --accent-warm: #D94E28;
+  --plunge-ink: #111111;
+  --plunge-muted: #4A4D55;
+}
+
+html {
+  background-color: var(--tone-bone);
+  color: var(--ink-dark);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  font-family: var(--font-sans);
+  overflow-x: clip;
+  background-color: transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent-warm);
+  outline-offset: 3px;
+}
+
+.skip-link {
+  position: fixed;
+  top: -100%;
+  left: 1.25rem;
+  z-index: 100;
+  padding: 0.65rem 1rem;
+  background-color: #101113;
+  color: #f4f3ef;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

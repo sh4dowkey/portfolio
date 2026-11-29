@@ -1,0 +1,238 @@
+"use client";
+
+import { useEffect } from "react";
+import Lenis from "lenis";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+import {
+  sceneMotionRefs,
+  useSceneStore,
+  type ActiveNavSection,
+  type HeaderSurface,
+} from "@/store/useSceneStore";
+
+gsap.registerPlugin(ScrollTrigger);
+
+let activeLenis: Lenis | null = null;
+
+const SMOOTH_SCROLL_OPTIONS = {
+  duration: 1.8,
+  easing: (t: number) => 1 - Math.pow(1 - t, 4),
+};
+
+export function scrollToTarget(
+  target: string | number | HTMLElement,
+  offset = 0
+) {
+  if (activeLenis) {
+    activeLenis.scrollTo(target, { offset, ...SMOOTH_SCROLL_OPTIONS });
+    return;
+  }
+  if (typeof target === "number") {
+    window.scrollTo({ top: target + offset, behavior: "auto" });
+    return;
+  }
+  const el =
+    typeof target === "string" ? document.querySelector(target) : target;
+  if (el) {
+    const top = el.getBoundingClientRect().top + window.scrollY + offset;
+    window.scrollTo({ top, behavior: "auto" });
+  }
+}
+
+export function syncHeaderSurfaceFromDOM() {
+  const workEl = document.getElementById("work");
+  const recordEl = document.getElementById("record");
+  const contactEl = document.getElementById("contact");
+  const recordSurfaceEl =
+    document.getElementById("record-surface") ?? recordEl;
+
+  let next: HeaderSurface =
+    useSceneStore.getState().polarity === "dark" ? "obsidian" : "bone";
+
+  if (recordSurfaceEl && recordSurfaceEl.getBoundingClientRect().top <= 80) {
+    next = "stone";
+  } else if (workEl && workEl.getBoundingClientRect().top <= 80) {
+    next = "obsidian";
+  }
+
+  if (useSceneStore.getState().headerSurface !== next) {
+    useSceneStore.getState().setHeaderSurface(next);
+  }
+
+  const midY = window.innerHeight * 0.45;
+  let nextSection: ActiveNavSection = "home";
+  if (
+    contactEl &&
+    (contactEl.getBoundingClientRect().top <= window.innerHeight * 0.65 ||
+      window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 24)
+  ) {
+    nextSection = "contact";
+  } else if (recordEl && recordEl.getBoundingClientRect().top <= midY) {
+    nextSection = "record";
+  } else if (workEl && workEl.getBoundingClientRect().top <= midY) {
+    nextSection = "work";
+  }
+
+  if (useSceneStore.getState().activeNavSection !== nextSection) {
+    useSceneStore.getState().setActiveNavSection(nextSection);
+  }
+}
+
+export function SmoothScrollProvider({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  useEffect(() => {
+    const updateNativeScroll = () => {
+      const maxScroll = Math.max(
+        document.documentElement.scrollHeight - window.innerHeight,
+        1
+      );
+      sceneMotionRefs.scrollProgress = Math.min(
+        Math.max(window.scrollY / maxScroll, 0),
+        1
+      );
+      sceneMotionRefs.scrollVelocity = 0;
+      syncHeaderSurfaceFromDOM();
+    };
+
+    const measureSections = () => {
+      const maxScroll = Math.max(
+        document.documentElement.scrollHeight - window.innerHeight,
+        1
+      );
+      const plungeEl = document.getElementById("plunge");
+      const workEl = document.getElementById("work");
+      const recordEl = document.getElementById("record");
+
+      if (plungeEl && workEl && recordEl) {
+        const sy = window.scrollY;
+        const plungeTop = plungeEl.getBoundingClientRect().top + sy;
+        const workTop = workEl.getBoundingClientRect().top + sy;
+        const recordTop = recordEl.getBoundingClientRect().top + sy;
+
+        sceneMotionRefs.sectionBounds = {
+          plungeStart: Math.min(plungeTop / maxScroll, 0.45),
+          plungeEnd: Math.min(workTop / maxScroll, 0.78),
+          workStart: Math.min(workTop / maxScroll, 0.8),
+          recordStart: Math.min(recordTop / maxScroll, 0.96),
+        };
+      }
+      syncHeaderSurfaceFromDOM();
+    };
+
+    const prefersReducedMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+
+    const handleResize = () => {
+      measureSections();
+      ScrollTrigger.refresh();
+    };
+
+    measureSections();
+    window.addEventListener("resize", handleResize, { passive: true });
+    window.addEventListener("scroll", updateNativeScroll, { passive: true });
+
+    if (prefersReducedMotion) {
+      updateNativeScroll();
+      const unsubReduced = useSceneStore.subscribe((state, prev) => {
+        if (state.preloaderDone && !prev.preloaderDone) {
+          requestAnimationFrame(() => {
+            measureSections();
+            ScrollTrigger.refresh();
+          });
+        }
+      });
+      return () => {
+        unsubReduced();
+        window.removeEventListener("resize", handleResize);
+        window.removeEventListener("scroll", updateNativeScroll);
+      };
+    }
+
+    const lenis = new Lenis({
+      lerp: 0.065,
+      smoothWheel: true,
+      wheelMultiplier: 0.85,
+      touchMultiplier: 1.4,
+    });
+    activeLenis = lenis;
+
+    if (!useSceneStore.getState().preloaderDone) {
+      lenis.stop();
+    }
+
+    lenis.on("scroll", (e: { progress?: number; velocity?: number }) => {
+      if (typeof e.progress === "number" && !Number.isNaN(e.progress)) {
+        sceneMotionRefs.scrollProgress = Math.min(Math.max(e.progress, 0), 1);
+      } else {
+        updateNativeScroll();
+      }
+      sceneMotionRefs.scrollVelocity = e.velocity ?? 0;
+      syncHeaderSurfaceFromDOM();
+      ScrollTrigger.update();
+    });
+
+    const tick = (time: number) => {
+      lenis.raf(time * 1000);
+    };
+
+    gsap.ticker.add(tick);
+    gsap.ticker.lagSmoothing(0);
+    updateNativeScroll();
+
+    const unsubPreloader = useSceneStore.subscribe((state, prev) => {
+      if (state.preloaderDone && !prev.preloaderDone) {
+        lenis.start();
+        lenis.resize();
+        requestAnimationFrame(() => {
+          measureSections();
+          ScrollTrigger.refresh();
+        });
+      }
+    });
+
+    const handleAnchorClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest('a[href^="#"]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const hash = anchor.getAttribute("href");
+      if (!hash || hash === "#") return;
+      const el = document.querySelector(hash);
+      if (el) {
+        e.preventDefault();
+        const offset = hash === "#record" ? -64 : 0;
+        lenis.scrollTo(el as HTMLElement, {
+          offset,
+          ...SMOOTH_SCROLL_OPTIONS,
+        });
+      }
+    };
+
+    document.addEventListener("click", handleAnchorClick);
+
+    const ro = new ResizeObserver(() => {
+      lenis.resize();
+      measureSections();
+      ScrollTrigger.refresh();
+    });
+    ro.observe(document.body);
+
+    return () => {
+      unsubPreloader();
+      ro.disconnect();
+      document.removeEventListener("click", handleAnchorClick);
+      window.removeEventListener("resize", handleResize);
+      window.removeEventListener("scroll", updateNativeScroll);
+      gsap.ticker.remove(tick);
+      activeLenis = null;
+      lenis.destroy();
+    };
+  }, []);
+
+  return <>{children}</>;
+}
