@@ -14,6 +14,7 @@ export function ResumeModal() {
   const reducedMotion = useSceneStore((s) => s.reducedMotion);
 
   const [zoom, setZoom] = useState(100);
+  const [isMobile, setIsMobile] = useState(false);
   const [pdfStatus, setPdfStatus] = useState<"loading" | "ready" | "error">(
     "loading"
   );
@@ -23,6 +24,14 @@ export function ResumeModal() {
   const containerRef = useRef<HTMLDivElement>(null);
   const scrollFrameRef = useRef<HTMLDivElement>(null);
   const pagesHostRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     if (!resumeOpen) return;
@@ -72,9 +81,9 @@ export function ResumeModal() {
     return () => ctx.revert();
   }, [resumeOpen, reducedMotion]);
 
-  // Render static /resume.pdf cleanly via pdfjs-dist onto crisp HiDPI canvases
+  // Lazy-load pdfjs-dist & pdf.worker.min.mjs only when opened on desktop (>= 768px)
   useEffect(() => {
-    if (!resumeOpen) return;
+    if (!resumeOpen || isMobile) return;
 
     let cancelled = false;
     const activeTasks: Array<{ cancel?: () => void }> = [];
@@ -167,7 +176,7 @@ export function ResumeModal() {
         }
       }
     };
-  }, [resumeOpen, zoom]);
+  }, [resumeOpen, zoom, isMobile]);
 
   if (!resumeOpen) {
     return null;
@@ -198,7 +207,7 @@ export function ResumeModal() {
             <span className="font-mono text-xs tracking-[0.16em] uppercase text-[#F4F2EE]">
               RESUME.PDF
             </span>
-            {pageCount > 0 && (
+            {!isMobile && pageCount > 0 && (
               <span className="hidden font-mono text-[10px] tracking-[0.1em] text-[#9BA0AA] sm:inline">
                 ({pageCount} {pageCount === 1 ? "PAGE" : "PAGES"})
               </span>
@@ -206,39 +215,45 @@ export function ResumeModal() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-            {/* Zoom Controls (- / 100% / +) */}
-            <div
-              role="group"
-              aria-label="PDF zoom controls"
-              className="inline-flex items-center border border-white/[0.12] bg-[#141416] font-mono text-[11px]"
-            >
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.max(ZOOM_MIN, z - ZOOM_STEP))}
-                disabled={zoom <= ZOOM_MIN}
-                aria-label="Zoom out PDF"
-                className="px-2.5 py-1.5 text-[#9BA0AA] transition-colors hover:text-[#F4F2EE] disabled:opacity-35"
+            {/* Zoom Controls (- / 100% / +) on desktop */}
+            {!isMobile && (
+              <div
+                role="group"
+                aria-label="PDF zoom controls"
+                className="inline-flex items-center border border-white/[0.12] bg-[#141416] font-mono text-[11px]"
               >
-                -
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom(100)}
-                aria-label="Reset PDF zoom to 100%"
-                className="border-x border-white/[0.1] px-2.5 py-1.5 tabular-nums text-[#F4F2EE] transition-colors hover:text-[#D94E28]"
-              >
-                {zoom}%
-              </button>
-              <button
-                type="button"
-                onClick={() => setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP))}
-                disabled={zoom >= ZOOM_MAX}
-                aria-label="Zoom in PDF"
-                className="px-2.5 py-1.5 text-[#9BA0AA] transition-colors hover:text-[#F4F2EE] disabled:opacity-35"
-              >
-                +
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoom((z) => Math.max(ZOOM_MIN, z - ZOOM_STEP))
+                  }
+                  disabled={zoom <= ZOOM_MIN}
+                  aria-label="Zoom out PDF"
+                  className="px-2.5 py-1.5 text-[#9BA0AA] transition-colors hover:text-[#F4F2EE] disabled:opacity-35"
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoom(100)}
+                  aria-label="Reset PDF zoom to 100%"
+                  className="border-x border-white/[0.1] px-2.5 py-1.5 tabular-nums text-[#F4F2EE] transition-colors hover:text-[#D94E28]"
+                >
+                  {zoom}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setZoom((z) => Math.min(ZOOM_MAX, z + ZOOM_STEP))
+                  }
+                  disabled={zoom >= ZOOM_MAX}
+                  aria-label="Zoom in PDF"
+                  className="px-2.5 py-1.5 text-[#9BA0AA] transition-colors hover:text-[#F4F2EE] disabled:opacity-35"
+                >
+                  +
+                </button>
+              </div>
+            )}
 
             {/* Open in New Tab Icon Button */}
             <a
@@ -285,38 +300,69 @@ export function ResumeModal() {
           </div>
         </div>
 
-        {/* Scrollable Elevated PDF Document Canvas Viewport */}
-        <div
-          ref={scrollFrameRef}
-          className="relative h-[74vh] w-full overflow-auto bg-[#0D0D0F] p-4 sm:p-6"
-          data-lenis-prevent="true"
-        >
-          {pdfStatus === "loading" && (
-            <div className="flex h-full items-center justify-center font-mono text-xs tracking-[0.16em] uppercase text-[#9BA0AA]">
-              RENDERING RESUME.PDF...
-            </div>
-          )}
-
-          {pdfStatus === "error" && (
-            <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-              <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#9BA0AA]">
-                UNABLE TO RENDER INLINE PREVIEW
-              </p>
+        {/* Mobile Native PDF Fallback vs Desktop Canvas Viewport */}
+        {isMobile ? (
+          <div className="flex flex-col items-center justify-center gap-5 bg-[#0D0D0F] px-6 py-14 text-center">
+            <p className="font-mono text-xs tracking-[0.14em] uppercase text-[#9BA0AA]">
+              MOBILE PDF VIEWER
+            </p>
+            <p className="max-w-[34ch] text-sm leading-relaxed text-[#D8DCE3]">
+              Open the document directly in your browser&apos;s native PDF
+              viewer or download a copy.
+            </p>
+            <div className="flex w-full max-w-[280px] flex-col gap-3">
+              <a
+                href="/resume.pdf"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center justify-center gap-2 border border-[#D94E28] bg-[#D94E28] px-4 py-3 font-mono text-xs tracking-[0.12em] uppercase text-white"
+              >
+                <span>OPEN RESUME.PDF</span>
+                <span aria-hidden="true">↗</span>
+              </a>
               <a
                 href="/resume.pdf"
                 download="resume.pdf"
-                className="border border-[#D94E28] bg-[#D94E28] px-4 py-2 font-mono text-xs text-white"
+                className="inline-flex items-center justify-center gap-2 border border-white/[0.16] bg-[#141416] px-4 py-3 font-mono text-xs tracking-[0.12em] uppercase text-[#F4F2EE]"
               >
-                DOWNLOAD RESUME.PDF ↓
+                <span>DOWNLOAD PDF</span>
+                <span aria-hidden="true">↓</span>
               </a>
             </div>
-          )}
-
+          </div>
+        ) : (
           <div
-            ref={pagesHostRef}
-            className="flex flex-col items-center gap-6"
-          />
-        </div>
+            ref={scrollFrameRef}
+            className="relative h-[74vh] w-full overflow-auto bg-[#0D0D0F] p-4 sm:p-6"
+            data-lenis-prevent="true"
+          >
+            {pdfStatus === "loading" && (
+              <div className="flex h-full items-center justify-center font-mono text-xs tracking-[0.16em] uppercase text-[#9BA0AA]">
+                RENDERING RESUME.PDF...
+              </div>
+            )}
+
+            {pdfStatus === "error" && (
+              <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
+                <p className="font-mono text-xs uppercase tracking-[0.14em] text-[#9BA0AA]">
+                  UNABLE TO RENDER INLINE PREVIEW
+                </p>
+                <a
+                  href="/resume.pdf"
+                  download="resume.pdf"
+                  className="border border-[#D94E28] bg-[#D94E28] px-4 py-2 font-mono text-xs text-white"
+                >
+                  DOWNLOAD RESUME.PDF ↓
+                </a>
+              </div>
+            )}
+
+            <div
+              ref={pagesHostRef}
+              className="flex flex-col items-center gap-6"
+            />
+          </div>
+        )}
       </div>
     </div>
   );

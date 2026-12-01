@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
@@ -21,6 +21,18 @@ export function RecordAndContactStage() {
   const watermarkRef = useRef<HTMLDivElement>(null);
   const reducedMotion = useSceneStore((s) => s.reducedMotion);
   const setResumeOpen = useSceneStore((s) => s.setResumeOpen);
+  const [copiedEmail, setCopiedEmail] = useState(false);
+
+  const handleCopyEmail = async (mailtoHref: string) => {
+    const email = mailtoHref.replace(/^mailto:/i, "");
+    try {
+      await navigator.clipboard.writeText(email);
+      setCopiedEmail(true);
+      setTimeout(() => setCopiedEmail(false), 2000);
+    } catch {
+      // ignore clipboard failures in restricted contexts
+    }
+  };
 
   useEffect(() => {
     if (reducedMotion || !sectionRef.current) return;
@@ -343,6 +355,7 @@ export function RecordAndContactStage() {
             <ul className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:col-span-6">
               {CONTACT_LINKS.map((link) => {
                 const external = link.href.startsWith("http");
+                const isEmail = link.href.startsWith("mailto:");
                 return (
                   <li
                     key={link.label}
@@ -351,21 +364,35 @@ export function RecordAndContactStage() {
                     onPointerLeave={() => setContactHover(false)}
                     className="record-reveal group relative pb-3.5"
                   >
-                    <MagneticLink
-                      href={link.href}
-                      external={external}
-                      className="flex w-full items-baseline justify-between gap-3 py-0.5 text-base hover:text-[#D94E28] sm:text-lg"
-                    >
+                    <div className="flex w-full items-baseline justify-between gap-3 py-0.5">
                       <span className="font-mono text-xs uppercase tracking-[0.1em] text-[#4A4D55]">
                         {link.label}
                       </span>
-                      <span
-                        className="font-medium tracking-[-0.01em] text-[#111111] transition-colors group-hover:text-[#D94E28]"
-                        style={{ fontFamily: "var(--font-display)" }}
-                      >
-                        {link.text} ↗
-                      </span>
-                    </MagneticLink>
+                      <div className="flex items-baseline gap-2.5">
+                        <MagneticLink
+                          href={link.href}
+                          external={external}
+                          className="text-base hover:text-[#D94E28] sm:text-lg"
+                        >
+                          <span
+                            className="font-medium tracking-[-0.01em] text-[#111111] transition-colors group-hover:text-[#D94E28]"
+                            style={{ fontFamily: "var(--font-display)" }}
+                          >
+                            {link.text} ↗
+                          </span>
+                        </MagneticLink>
+                        {isEmail && (
+                          <button
+                            type="button"
+                            onClick={() => handleCopyEmail(link.href)}
+                            aria-label="Copy email address"
+                            className="border border-black/15 px-2 py-0.5 font-mono text-[10px] tracking-[0.12em] uppercase text-[#4A4D55] transition-colors hover:border-[#D94E28] hover:text-[#D94E28]"
+                          >
+                            {copiedEmail ? "Copied" : "Copy"}
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     <span
                       className="record-hairline pointer-events-none absolute inset-x-0 -bottom-px h-px origin-left bg-black/15"
                       aria-hidden="true"

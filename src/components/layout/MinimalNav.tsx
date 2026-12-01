@@ -10,7 +10,6 @@ import {
   type ActiveNavSection,
 } from "@/store/useSceneStore";
 import {
-  SMOOTH_SCROLL_OPTIONS,
   scrollToTarget,
   useLenis,
 } from "@/components/layout/SmoothScrollProvider";
@@ -56,14 +55,6 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
     Partial<Record<Exclude<ActiveNavSection, "home">, HTMLSpanElement | null>>
   >({});
 
-  const getActiveLenis = (): Lenis | null => {
-    if (lenis) return lenis;
-    if (typeof window !== "undefined") {
-      return (window as unknown as { __lenis?: Lenis }).__lenis ?? null;
-    }
-    return null;
-  };
-
   const handleSmoothNav = (
     e: React.MouseEvent<HTMLElement>,
     hash: string
@@ -76,15 +67,6 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
       : (document.querySelector(hash) as HTMLElement | null);
     if (targetEl === null && !isTop) return;
 
-    const active = getActiveLenis();
-    if (active) {
-      active.start();
-      active.scrollTo(targetEl as number | HTMLElement, {
-        offset: isTop ? 0 : -24,
-        ...SMOOTH_SCROLL_OPTIONS,
-      });
-      return;
-    }
     scrollToTarget(targetEl as number | HTMLElement, isTop ? 0 : -24);
   };
 
@@ -170,6 +152,7 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
   return (
     <>
       <header
+        data-main-nav=""
         aria-hidden={navHidden}
         className={`pointer-events-none fixed inset-x-0 top-0 z-50 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${headerScrim} ${
           navHidden ? "invisible opacity-0" : "visible opacity-100"
@@ -314,18 +297,9 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
                         item.hash
                       ) as HTMLElement | null;
                       if (targetEl) {
-                        const active = getActiveLenis();
-                        if (active) {
-                          setTimeout(() => {
-                            active.start();
-                            active.scrollTo(targetEl, {
-                              offset: -24,
-                              ...SMOOTH_SCROLL_OPTIONS,
-                            });
-                          }, 280);
-                        } else {
+                        setTimeout(() => {
                           scrollToTarget(targetEl, -24);
-                        }
+                        }, 280);
                       }
                     } else {
                       setDrawerOpen(false);

@@ -5,6 +5,7 @@ import { CASE_STUDIES } from "@/data/portfolio";
 import { MinimalNav } from "@/components/layout/MinimalNav";
 import { ProjectVisualStage } from "@/components/visuals/ProjectVisuals";
 import { CaseStudyDetailClient } from "@/components/stages/CaseStudyDetailClient";
+import { EvidenceGallery } from "@/components/visuals/EvidenceGallery";
 import { MagneticLink } from "@/components/ui/MagneticLink";
 
 export function generateStaticParams() {
@@ -22,6 +23,11 @@ export async function generateMetadata({
   return {
     title: study.title,
     description: study.summary,
+    openGraph: {
+      type: "article",
+      title: `${study.title} — Portfolio`,
+      description: study.summary,
+    },
   };
 }
 
@@ -206,23 +212,7 @@ export default async function CaseStudyPage({
               >
                 Verified Commit &amp; Terminal Proofs
               </h2>
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-                {study.rawProofs.map((proof) => (
-                  <figure
-                    key={proof.src}
-                    className="cs-spotlight group relative overflow-hidden border border-white/[0.06] bg-[#101115]"
-                  >
-                    <img
-                      src={proof.src}
-                      alt={proof.alt}
-                      className="max-h-[400px] w-full bg-[#09090B] object-contain"
-                    />
-                    <figcaption className="px-4 py-3 font-mono text-xs text-[#9BA0AA]">
-                      {proof.label}
-                    </figcaption>
-                  </figure>
-                ))}
-              </div>
+              <EvidenceGallery items={study.rawProofs} />
             </section>
           )}
 

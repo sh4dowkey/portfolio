@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { useSceneStore } from "@/store/useSceneStore";
 
-const MIN_INTRO_MS = 1350;
-const SAFETY_TIMEOUT_MS = 16000;
-const HOLD_AT_FULL_MS = 150;
+const MIN_INTRO_MS = 800;
+const SAFETY_TIMEOUT_MS = 4500;
+const HOLD_AT_FULL_MS = 140;
 
 export function Preloader() {
   const preloaderDone = useSceneStore((s) => s.preloaderDone);
@@ -14,8 +14,34 @@ export function Preloader() {
   const setFontsReady = useSceneStore((s) => s.setFontsReady);
   const setPreloaderDone = useSceneStore((s) => s.setPreloaderDone);
 
+  const [statusLabel, setStatusLabel] = useState("INITIALIZING SCENE");
+
   const overlayRef = useRef<HTMLDivElement>(null);
   const loadRectRef = useRef<SVGRectElement>(null);
+  const dismissedRef = useRef(false);
+  const lastStatusRef = useRef("INITIALIZING SCENE");
+
+  const finishExit = useCallback(
+    (immediate = false) => {
+      if (dismissedRef.current) return;
+      dismissedRef.current = true;
+
+      if (immediate || !overlayRef.current) {
+        setPreloaderDone(true);
+        return;
+      }
+
+      gsap.to(overlayRef.current, {
+        yPercent: -100,
+        duration: 0.72,
+        ease: "power4.inOut",
+        onComplete: () => {
+          setPreloaderDone(true);
+        },
+      });
+    },
+    [setPreloaderDone]
+  );
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -50,13 +76,14 @@ export function Preloader() {
     let rafId = 0;
     const startedAt = performance.now();
     let lastTime = startedAt;
-    let finishTriggered = false;
     let completeStartedAt: number | null = null;
     let fullReachedAt: number | null = null;
     let progressAtComplete = 0;
     let shownProgress = 0;
 
     const tick = (now: number) => {
+      if (dismissedRef.current) return;
+
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       const elapsed = now - startedAt;
@@ -67,28 +94,44 @@ export function Preloader() {
         (assetsReady && elapsed >= MIN_INTRO_MS) ||
         elapsed >= SAFETY_TIMEOUT_MS;
 
+      const nextStatus = readyToComplete
+        ? "READY"
+        : fontsReady && !sceneReady
+          ? "COMPILING 3D STAGE"
+          : !fontsReady && sceneReady
+            ? "LOADING TYPOGRAPHY"
+            : "INITIALIZING SCENE";
+
+      if (nextStatus !== lastStatusRef.current) {
+        lastStatusRef.current = nextStatus;
+        setStatusLabel(nextStatus);
+      }
+
       let targetProgress: number;
       if (!readyToComplete) {
         if (assetsReady) {
           const t = Math.min(elapsed / MIN_INTRO_MS, 1);
           const eased = 1 - Math.pow(1 - t, 3);
-          targetProgress = eased * 0.92;
+          targetProgress = eased * 0.9;
         } else {
-          targetProgress = 0.88 * (1 - Math.exp(-elapsed / 3200));
+          const readinessBase =
+            (fontsReady ? 0.32 : 0) + (sceneReady ? 0.45 : 0);
+          const timeCrawl = 0.86 * (1 - Math.exp(-elapsed / 1800));
+          targetProgress = Math.max(readinessBase, timeCrawl);
         }
       } else {
         if (completeStartedAt === null) {
           completeStartedAt = now;
           progressAtComplete = shownProgress;
         }
-        const finishT = Math.min((now - completeStartedAt) / 360, 1);
+        const finishT = Math.min((now - completeStartedAt) / 280, 1);
         const easedFinish = 1 - Math.pow(1 - finishT, 3);
         targetProgress =
           progressAtComplete + (1 - progressAtComplete) * easedFinish;
       }
 
-      shownProgress += (targetProgress - shownProgress) * Math.min(1, dt * 10);
-      if (completeStartedAt !== null && now - completeStartedAt >= 350) {
+      shownProgress += (targetProgress - shownProgress) * Math.min(1, dt * 11);
+      if (completeStartedAt !== null && now - completeStartedAt >= 270) {
         shownProgress = 1;
       }
 
@@ -104,20 +147,8 @@ export function Preloader() {
         if (fullReachedAt === null) {
           fullReachedAt = now;
         }
-        if (now - fullReachedAt >= HOLD_AT_FULL_MS && !finishTriggered) {
-          finishTriggered = true;
-          if (overlayRef.current) {
-            gsap.to(overlayRef.current, {
-              yPercent: -100,
-              duration: 0.78,
-              ease: "power4.inOut",
-              onComplete: () => {
-                setPreloaderDone(true);
-              },
-            });
-          } else {
-            setPreloaderDone(true);
-          }
+        if (now - fullReachedAt >= HOLD_AT_FULL_MS) {
+          finishExit(false);
           return;
         }
       }
@@ -130,7 +161,7 @@ export function Preloader() {
     return () => {
       cancelAnimationFrame(rafId);
     };
-  }, [preloaderDone, reducedMotion, setPreloaderDone]);
+  }, [preloaderDone, reducedMotion, setPreloaderDone, finishExit]);
 
   if (preloaderDone) {
     return null;
@@ -142,7 +173,7 @@ export function Preloader() {
       role="status"
       aria-live="polite"
       aria-label="Loading"
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-[#0A0A0B]"
+      className="fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0A0A0B] px-6"
     >
       <svg
         xmlns="http://www.w3.org/2000/svg"
@@ -176,6 +207,19 @@ export function Preloader() {
           <path d="M37.33 5.9h-2.18v-.76q0-.72-.06-.9-.06-.18-.3-.18-.2 0-.27.15-.07.16-.07.8v4.01q0 .57.07.75.07.17.29.17.24 0 .32-.2.09-.2.09-.78v-1h-.44V6.7h2.55v4.5h-1.37l-.2-.6q-.23.38-.57.58-.33.19-.8.19-.54 0-1.02-.26-.48-.27-.72-.67-.25-.39-.31-.82-.07-.43-.07-1.3V5.84q0-1.2.13-1.74t.74-1q.62-.45 1.59-.45.95 0 1.58.4.63.39.83.93.19.54.19 1.56z" />
         </g>
       </svg>
+
+      <p className="mt-5 font-mono text-[10px] tracking-[0.2em] uppercase text-[#9BA0AA]">
+        {statusLabel}
+      </p>
+
+      <button
+        type="button"
+        onClick={() => finishExit(true)}
+        aria-label="Skip loading animation"
+        className="fixed right-6 bottom-6 border border-white/20 bg-[#0A0A0B]/90 px-4 py-2 font-mono text-[11px] tracking-[0.16em] uppercase text-[#F4F2EE] transition-colors hover:border-[#D94E28] hover:text-[#D94E28] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94E28] sm:right-10 sm:bottom-10"
+      >
+        Skip →
+      </button>
     </div>
   );
 }

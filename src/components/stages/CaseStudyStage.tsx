@@ -7,6 +7,7 @@ import { CASE_STUDIES, type CaseStudy } from "@/data/portfolio";
 import { useSceneStore } from "@/store/useSceneStore";
 import { ProjectVisualStage } from "@/components/visuals/ProjectVisuals";
 import { MagneticLink } from "@/components/ui/MagneticLink";
+import { EvidenceLightbox } from "@/components/ui/EvidenceLightbox";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -15,11 +16,7 @@ export function CaseStudyStage() {
   const setActiveStudySlug = useSceneStore((s) => s.setActiveStudySlug);
   const reducedMotion = useSceneStore((s) => s.reducedMotion);
   const [rawProofSlug, setRawProofSlug] = useState<string | null>(null);
-  const [lightboxSrc, setLightboxSrc] = useState<{
-    src: string;
-    alt: string;
-    label: string;
-  } | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const tabNavRef = useRef<HTMLElement>(null);
   const tabPillRef = useRef<HTMLSpanElement>(null);
@@ -235,12 +232,12 @@ export function CaseStudyStage() {
 
                 {showRawProofs && study.rawProofs.length > 0 && (
                   <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    {study.rawProofs.map((proof) => (
+                    {study.rawProofs.map((proof, idx) => (
                       <figure key={proof.src} className="bg-[#101115]">
                         <button
                           type="button"
-                          onClick={() => setLightboxSrc(proof)}
-                          className="block w-full text-left"
+                          onClick={() => setLightboxIndex(idx)}
+                          className="block w-full cursor-zoom-in text-left"
                           aria-label={`Enlarge ${proof.label}`}
                         >
                           <img
@@ -394,32 +391,12 @@ export function CaseStudyStage() {
         </div>
       </div>
 
-      {lightboxSrc && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={lightboxSrc.label}
-          onClick={() => setLightboxSrc(null)}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#09090B]/95 p-4 sm:p-8"
-        >
-          <div className="mb-3 flex w-full max-w-5xl items-center justify-between font-mono text-xs text-[#F4F2EE]">
-            <span>{lightboxSrc.label}</span>
-            <button
-              type="button"
-              onClick={() => setLightboxSrc(null)}
-              className="px-3 py-1 underline underline-offset-4"
-            >
-              Close
-            </button>
-          </div>
-          <img
-            src={lightboxSrc.src}
-            alt={lightboxSrc.alt}
-            onClick={(e) => e.stopPropagation()}
-            className="max-h-[82vh] max-w-5xl object-contain"
-          />
-        </div>
-      )}
+      <EvidenceLightbox
+        items={study.rawProofs}
+        activeIndex={lightboxIndex}
+        onChangeIndex={setLightboxIndex}
+        onClose={() => setLightboxIndex(null)}
+      />
     </section>
   );
 }

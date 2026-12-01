@@ -199,12 +199,12 @@ Planned / In-Progress Purple Team Stack:
   KALI   Attacker VM     # BloodHound -> Kerberoast -> PsExec -> ESC1`,
     rawProofs: [
       {
-        src: "/evidence/ad-dc01.png",
+        src: "/evidence/ad-dc01.webp",
         alt: "Verification screenshot showing DC01 Active Directory domain controller setup",
         label: "Verified host: DC01 AD DS & DNS",
       },
       {
-        src: "/evidence/ad-win10.png",
+        src: "/evidence/ad-win10.webp",
         alt: "Verification screenshot showing WIN10-1 domain join confirmation",
         label: "Verified host: WS01 / WIN10-1 domain join",
       },

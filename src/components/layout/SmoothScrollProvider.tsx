@@ -14,6 +14,7 @@ import {
 gsap.registerPlugin(ScrollTrigger);
 
 let activeLenis: Lenis | null = null;
+let programmaticScrollActive = false;
 
 const LenisContext = createContext<Lenis | null>(null);
 
@@ -21,15 +22,59 @@ export function useLenis(): Lenis | null {
   return useContext(LenisContext);
 }
 
+/** Pure linear easing for constant-velocity navbar scroll */
+export function linearEasing(t: number): number {
+  return t;
+}
+
+/** Compute constant-velocity duration at ~600px/sec, clamped 2.4s..5.0s */
+export function getGlideDuration(
+  target: string | number | HTMLElement,
+  offset = 0
+): number {
+  if (typeof window === "undefined") return 2.4;
+  let targetY = 0;
+  if (typeof target === "number") {
+    targetY = target + offset;
+  } else {
+    const el =
+      typeof target === "string" ? document.querySelector(target) : target;
+    if (el) {
+      targetY = el.getBoundingClientRect().top + window.scrollY + offset;
+    }
+  }
+  const dist = Math.abs(targetY - window.scrollY);
+  return Math.min(5.0, Math.max(2.4, dist / 600));
+}
+
 export const SMOOTH_SCROLL_OPTIONS = {
-  duration: 2.2,
-  easing: (t: number) => 1 - Math.pow(1 - t, 5),
+  duration: 2.4,
+  easing: linearEasing,
+  lock: false,
 };
 
 export function scrollToTarget(
   target: string | number | HTMLElement,
   offset = 0
 ) {
+  const prefersReduced =
+    typeof window !== "undefined" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  if (prefersReduced) {
+    if (typeof target === "number") {
+      window.scrollTo({ top: target + offset, behavior: "auto" });
+      return;
+    }
+    const el =
+      typeof target === "string" ? document.querySelector(target) : target;
+    if (el) {
+      const top = el.getBoundingClientRect().top + window.scrollY + offset;
+      window.scrollTo({ top, behavior: "auto" });
+    }
+    return;
+  }
+
   const instance =
     activeLenis ??
     (typeof window !== "undefined"
@@ -37,8 +82,17 @@ export function scrollToTarget(
       : null);
 
   if (instance) {
+    programmaticScrollActive = true;
     instance.start();
-    instance.scrollTo(target, { offset, ...SMOOTH_SCROLL_OPTIONS });
+    instance.scrollTo(target, {
+      offset,
+      duration: getGlideDuration(target, offset),
+      easing: linearEasing,
+      lock: false,
+      onComplete: () => {
+        programmaticScrollActive = false;
+      },
+    });
     return;
   }
   if (typeof target === "number") {
@@ -196,6 +250,19 @@ export function SmoothScrollProvider({
       ScrollTrigger.update();
     });
 
+    // Immediately cancel any active programmatic navbar scroll on user wheel or touch input
+    const cancelProgrammaticScroll = () => {
+      if (!programmaticScrollActive) return;
+      programmaticScrollActive = false;
+      lenis.scrollTo(lenis.scroll, { immediate: true });
+    };
+    window.addEventListener("wheel", cancelProgrammaticScroll, {
+      passive: true,
+    });
+    window.addEventListener("touchstart", cancelProgrammaticScroll, {
+      passive: true,
+    });
+
     const tick = (time: number) => {
       lenis.raf(time * 1000);
     };
@@ -224,11 +291,7 @@ export function SmoothScrollProvider({
       const el = document.querySelector(hash);
       if (el) {
         e.preventDefault();
-        lenis.start();
-        lenis.scrollTo(el as HTMLElement, {
-          offset: hash === "#home" ? 0 : -24,
-          ...SMOOTH_SCROLL_OPTIONS,
-        });
+        scrollToTarget(el as HTMLElement, hash === "#home" ? 0 : -24);
       }
     };
 
@@ -246,6 +309,8 @@ export function SmoothScrollProvider({
       unsubPreloader();
       ro.disconnect();
       document.removeEventListener("click", handleAnchorClick);
+      window.removeEventListener("wheel", cancelProgrammaticScroll);
+      window.removeEventListener("touchstart", cancelProgrammaticScroll);
       window.removeEventListener("resize", handleResize);
       window.removeEventListener("scroll", updateNativeScroll);
       gsap.ticker.remove(tick);
