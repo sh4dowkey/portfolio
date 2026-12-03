@@ -13,6 +13,7 @@ interface SceneState {
   reducedMotion: boolean;
   fontsReady: boolean;
   sceneReady: boolean;
+  introRevealed: boolean;
   preloaderDone: boolean;
   resumeOpen: boolean;
   setActiveStudySlug: (slug: string) => void;
@@ -23,6 +24,7 @@ interface SceneState {
   setReducedMotion: (reduced: boolean) => void;
   setFontsReady: (ready: boolean) => void;
   setSceneReady: (ready: boolean) => void;
+  setIntroRevealed: (revealed: boolean) => void;
   setPreloaderDone: (done: boolean) => void;
   setResumeOpen: (open: boolean) => void;
 }
@@ -36,6 +38,7 @@ export const useSceneStore = create<SceneState>((set) => ({
   reducedMotion: false,
   fontsReady: false,
   sceneReady: false,
+  introRevealed: false,
   preloaderDone: false,
   resumeOpen: false,
   setActiveStudySlug: (activeStudySlug) => set({ activeStudySlug }),
@@ -46,6 +49,7 @@ export const useSceneStore = create<SceneState>((set) => ({
   setReducedMotion: (reducedMotion) => set({ reducedMotion }),
   setFontsReady: (fontsReady) => set({ fontsReady }),
   setSceneReady: (sceneReady) => set({ sceneReady }),
+  setIntroRevealed: (introRevealed) => set({ introRevealed }),
   setPreloaderDone: (preloaderDone) => set({ preloaderDone }),
   setResumeOpen: (resumeOpen) => set({ resumeOpen }),
 }));

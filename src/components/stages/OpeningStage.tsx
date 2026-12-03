@@ -17,7 +17,7 @@ const HERO_THESIS_WORDS = [
 ];
 
 export function OpeningStage() {
-  const preloaderDone = useSceneStore((s) => s.preloaderDone);
+  const introRevealed = useSceneStore((s) => s.introRevealed);
   const reducedMotion = useSceneStore((s) => s.reducedMotion);
   const footerRef = useRef<HTMLDivElement>(null);
   const parallaxCopyRef = useRef<HTMLDivElement>(null);
@@ -33,47 +33,47 @@ export function OpeningStage() {
 
   useEffect(() => {
     if (!footerRef.current || hasAnimatedRef.current) return;
-    if (!reducedMotion && !preloaderDone) {
+    if (!reducedMotion && !introRevealed) {
       gsap.set(".hero-word-reveal, .hero-mask-line", {
-        yPercent: 110,
+        y: 14,
         opacity: 0,
       });
     }
-  }, [preloaderDone, reducedMotion]);
+  }, [introRevealed, reducedMotion]);
 
   useEffect(() => {
-    if (!preloaderDone || hasAnimatedRef.current || !footerRef.current) return;
+    if (!introRevealed || hasAnimatedRef.current || !footerRef.current) return;
     hasAnimatedRef.current = true;
 
     if (reducedMotion) {
-      gsap.set(".hero-word-reveal, .hero-mask-line", { yPercent: 0, opacity: 1 });
+      gsap.set(".hero-word-reveal, .hero-mask-line", { y: 0, opacity: 1 });
       return;
     }
 
     const ctx = gsap.context(() => {
       gsap.fromTo(
         ".hero-word-reveal",
-        { yPercent: 110, opacity: 0 },
+        { y: 14, opacity: 0 },
         {
-          yPercent: 0,
+          y: 0,
           opacity: 1,
           duration: 0.85,
-          stagger: 0.04,
+          stagger: 0.045,
           ease: "power4.out",
-          delay: 0.06,
+          delay: 0.14,
         }
       );
 
       gsap.fromTo(
         ".hero-mask-line",
-        { yPercent: 105, opacity: 0 },
+        { y: 14, opacity: 0 },
         {
-          yPercent: 0,
+          y: 0,
           opacity: 1,
           duration: 0.9,
           stagger: 0.12,
           ease: "power4.out",
-          delay: 0.14,
+          delay: 0.26,
         }
       );
 
@@ -93,10 +93,10 @@ export function OpeningStage() {
     }, footerRef);
 
     return () => ctx.revert();
-  }, [preloaderDone, reducedMotion]);
+  }, [introRevealed, reducedMotion]);
 
   useEffect(() => {
-    if (!preloaderDone || reducedMotion || !parallaxCopyRef.current) return;
+    if (!introRevealed || reducedMotion || !parallaxCopyRef.current) return;
     const isTouch = window.matchMedia("(pointer: coarse)").matches;
     if (isTouch) return;
 
@@ -132,7 +132,7 @@ export function OpeningStage() {
 
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     return () => window.removeEventListener("pointermove", onPointerMove);
-  }, [preloaderDone, reducedMotion]);
+  }, [introRevealed, reducedMotion]);
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.pointerType === "touch") return;

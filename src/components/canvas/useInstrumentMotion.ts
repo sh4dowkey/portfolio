@@ -47,6 +47,7 @@ export function useInstrumentMotion(isMobile: boolean) {
   const hoverEnergyRef = useRef(0);
   const orbitPhaseRef = useRef(0);
   const firstFrameSignaledRef = useRef(false);
+  const introElapsedRef = useRef(0);
   const recCamTargetRef = useRef(new THREE.Vector3());
   const recLookTargetRef = useRef(new THREE.Vector3());
   const vecPoolRef = useRef({
@@ -85,6 +86,15 @@ export function useInstrumentMotion(isMobile: boolean) {
     const dt = Math.min(delta, 0.05);
     const p = THREE.MathUtils.clamp(sceneMotionRefs.scrollProgress, 0, 1);
     const t = state.clock.getElapsedTime();
+    const introRevealed = useSceneStore.getState().introRevealed;
+
+    if (reducedMotion) {
+      introElapsedRef.current = 1.3;
+    } else if (introRevealed && introElapsedRef.current < 1.3) {
+      introElapsedRef.current = Math.min(1.3, introElapsedRef.current + dt);
+    }
+    const introT = THREE.MathUtils.clamp(introElapsedRef.current / 1.3, 0, 1);
+    const introEase = reducedMotion ? 1 : 1 - Math.pow(1 - introT, 3);
 
     sceneMotionRefs.pulseImpulse = THREE.MathUtils.damp(
       sceneMotionRefs.pulseImpulse,
@@ -305,7 +315,8 @@ export function useInstrumentMotion(isMobile: boolean) {
       );
       assemblyRef.current.position.z = THREE.MathUtils.lerp(
         assemblyRef.current.position.z,
-        recBlend * THREE.MathUtils.lerp(-0.9, -0.35, closeT),
+        -1.35 * (1 - introEase) +
+          recBlend * THREE.MathUtils.lerp(-0.9, -0.35, closeT),
         1 - Math.exp(-5.5 * dt)
       );
 
@@ -319,7 +330,9 @@ export function useInstrumentMotion(isMobile: boolean) {
         (isMobile ? 0.66 : 0.92) * (1 - showcaseDim * 0.22 + pulse * 0.05);
       const recScale =
         (isMobile ? 0.56 : 0.82) * THREE.MathUtils.lerp(0.86, 1.0, closeT);
-      const targetScale = THREE.MathUtils.lerp(baseScale, recScale, recBlend);
+      const introScaleFactor = THREE.MathUtils.lerp(0.85, 1.0, introEase);
+      const targetScale =
+        THREE.MathUtils.lerp(baseScale, recScale, recBlend) * introScaleFactor;
       assemblyRef.current.scale.setScalar(
         THREE.MathUtils.lerp(
           assemblyRef.current.scale.x,
@@ -332,7 +345,8 @@ export function useInstrumentMotion(isMobile: boolean) {
         -0.38 +
         p * 1.48 +
         recT * 1.15 +
-        morphFan * 0.45 +
+        morphFan * 0.45 -
+        0.34 * (1 - introEase) +
         (reducedMotion ? 0 : sceneMotionRefs.dragOrbitX * 1.25) +
         (reducedMotion
           ? 0
@@ -342,10 +356,12 @@ export function useInstrumentMotion(isMobile: boolean) {
         p * 0.42 +
         recT * 0.24 +
         morphLock * 0.25 +
+        0.22 * (1 - introEase) +
         (reducedMotion ? 0 : sceneMotionRefs.dragOrbitY * 0.75) +
         (reducedMotion
           ? 0
           : -sceneMotionRefs.pointerY * (0.11 + recBlend * 0.1));
+      const targetRotZ = -0.14 * (1 - introEase);
 
       assemblyRef.current.rotation.y = THREE.MathUtils.lerp(
         assemblyRef.current.rotation.y,
@@ -355,6 +371,11 @@ export function useInstrumentMotion(isMobile: boolean) {
       assemblyRef.current.rotation.x = THREE.MathUtils.lerp(
         assemblyRef.current.rotation.x,
         targetRotX,
+        1 - Math.exp(-5 * dt)
+      );
+      assemblyRef.current.rotation.z = THREE.MathUtils.lerp(
+        assemblyRef.current.rotation.z,
+        targetRotZ,
         1 - Math.exp(-5 * dt)
       );
 

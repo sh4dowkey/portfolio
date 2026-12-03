@@ -1,46 +1,53 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import gsap from "gsap";
 import { useSceneStore } from "@/store/useSceneStore";
 
-const MIN_INTRO_MS = 800;
+const SHOW_DELAY_MS = 200;
 const SAFETY_TIMEOUT_MS = 4500;
-const HOLD_AT_FULL_MS = 140;
 
 export function Preloader() {
+  const pathname = usePathname();
+  const isHome = pathname === "/";
+
   const preloaderDone = useSceneStore((s) => s.preloaderDone);
   const reducedMotion = useSceneStore((s) => s.reducedMotion);
   const setFontsReady = useSceneStore((s) => s.setFontsReady);
+  const setIntroRevealed = useSceneStore((s) => s.setIntroRevealed);
   const setPreloaderDone = useSceneStore((s) => s.setPreloaderDone);
 
+  const [overlayVisible, setOverlayVisible] = useState(false);
   const [statusLabel, setStatusLabel] = useState("INITIALIZING SCENE");
 
   const overlayRef = useRef<HTMLDivElement>(null);
   const loadRectRef = useRef<SVGRectElement>(null);
   const dismissedRef = useRef(false);
+  const overlayShownRef = useRef(false);
   const lastStatusRef = useRef("INITIALIZING SCENE");
 
   const finishExit = useCallback(
     (immediate = false) => {
       if (dismissedRef.current) return;
       dismissedRef.current = true;
+      setIntroRevealed(true);
 
-      if (immediate || !overlayRef.current) {
+      if (immediate || !overlayShownRef.current || !overlayRef.current) {
         setPreloaderDone(true);
         return;
       }
 
       gsap.to(overlayRef.current, {
         yPercent: -100,
-        duration: 0.72,
+        duration: 0.68,
         ease: "power4.inOut",
         onComplete: () => {
           setPreloaderDone(true);
         },
       });
     },
-    [setPreloaderDone]
+    [setIntroRevealed, setPreloaderDone]
   );
 
   useEffect(() => {
@@ -68,7 +75,21 @@ export function Preloader() {
     ).matches;
     if (reducedMotion || mqReduced) {
       const raf = requestAnimationFrame(() => {
+        setIntroRevealed(true);
         setPreloaderDone(true);
+      });
+      return () => cancelAnimationFrame(raf);
+    }
+
+    const isReadyNow = () => {
+      const { fontsReady, sceneReady } = useSceneStore.getState();
+      return fontsReady && (!isHome || sceneReady);
+    };
+
+    // Fast/cached load check before starting grace timer
+    if (isReadyNow()) {
+      const raf = requestAnimationFrame(() => {
+        finishExit(true);
       });
       return () => cancelAnimationFrame(raf);
     }
@@ -76,10 +97,15 @@ export function Preloader() {
     let rafId = 0;
     const startedAt = performance.now();
     let lastTime = startedAt;
-    let completeStartedAt: number | null = null;
-    let fullReachedAt: number | null = null;
-    let progressAtComplete = 0;
     let shownProgress = 0;
+
+    // Only reveal the preloader overlay if readiness is still pending after 200ms
+    const showTimer = window.setTimeout(() => {
+      if (!dismissedRef.current && !isReadyNow()) {
+        overlayShownRef.current = true;
+        setOverlayVisible(true);
+      }
+    }, SHOW_DELAY_MS);
 
     const tick = (now: number) => {
       if (dismissedRef.current) return;
@@ -89,67 +115,42 @@ export function Preloader() {
       const elapsed = now - startedAt;
 
       const { fontsReady, sceneReady } = useSceneStore.getState();
-      const assetsReady = fontsReady && sceneReady;
-      const readyToComplete =
-        (assetsReady && elapsed >= MIN_INTRO_MS) ||
-        elapsed >= SAFETY_TIMEOUT_MS;
+      const assetsReady = fontsReady && (!isHome || sceneReady);
 
-      const nextStatus = readyToComplete
-        ? "READY"
-        : fontsReady && !sceneReady
-          ? "COMPILING 3D STAGE"
-          : !fontsReady && sceneReady
-            ? "LOADING TYPOGRAPHY"
-            : "INITIALIZING SCENE";
-
-      if (nextStatus !== lastStatusRef.current) {
-        lastStatusRef.current = nextStatus;
-        setStatusLabel(nextStatus);
-      }
-
-      let targetProgress: number;
-      if (!readyToComplete) {
-        if (assetsReady) {
-          const t = Math.min(elapsed / MIN_INTRO_MS, 1);
-          const eased = 1 - Math.pow(1 - t, 3);
-          targetProgress = eased * 0.9;
-        } else {
-          const readinessBase =
-            (fontsReady ? 0.32 : 0) + (sceneReady ? 0.45 : 0);
-          const timeCrawl = 0.86 * (1 - Math.exp(-elapsed / 1800));
-          targetProgress = Math.max(readinessBase, timeCrawl);
+      if (assetsReady || elapsed >= SAFETY_TIMEOUT_MS) {
+        window.clearTimeout(showTimer);
+        if (loadRectRef.current) {
+          loadRectRef.current.setAttribute("y", "2.500");
         }
-      } else {
-        if (completeStartedAt === null) {
-          completeStartedAt = now;
-          progressAtComplete = shownProgress;
+        finishExit(!overlayShownRef.current);
+        return;
+      }
+
+      if (overlayShownRef.current) {
+        const nextStatus =
+          fontsReady && isHome && !sceneReady
+            ? "COMPILING 3D STAGE"
+            : !fontsReady && (!isHome || sceneReady)
+              ? "LOADING TYPOGRAPHY"
+              : "INITIALIZING SCENE";
+
+        if (nextStatus !== lastStatusRef.current) {
+          lastStatusRef.current = nextStatus;
+          setStatusLabel(nextStatus);
         }
-        const finishT = Math.min((now - completeStartedAt) / 280, 1);
-        const easedFinish = 1 - Math.pow(1 - finishT, 3);
-        targetProgress =
-          progressAtComplete + (1 - progressAtComplete) * easedFinish;
-      }
 
-      shownProgress += (targetProgress - shownProgress) * Math.min(1, dt * 11);
-      if (completeStartedAt !== null && now - completeStartedAt >= 270) {
-        shownProgress = 1;
-      }
+        const readinessBase =
+          (fontsReady ? 0.35 : 0) + (!isHome || sceneReady ? 0.45 : 0);
+        const timeCrawl = 0.88 * (1 - Math.exp(-elapsed / 1600));
+        const targetProgress = Math.max(readinessBase, timeCrawl);
 
-      const clamped = Math.max(0, Math.min(1, shownProgress));
+        shownProgress +=
+          (targetProgress - shownProgress) * Math.min(1, dt * 11);
+        const clamped = Math.max(0, Math.min(0.95, shownProgress));
 
-      // Rise #load rect smoothly from y=11.5 (empty) to y=2.5 (full)
-      if (loadRectRef.current) {
-        const y = 11.5 - clamped * 9.0;
-        loadRectRef.current.setAttribute("y", y.toFixed(3));
-      }
-
-      if (clamped >= 0.999) {
-        if (fullReachedAt === null) {
-          fullReachedAt = now;
-        }
-        if (now - fullReachedAt >= HOLD_AT_FULL_MS) {
-          finishExit(false);
-          return;
+        if (loadRectRef.current) {
+          const y = 11.5 - clamped * 9.0;
+          loadRectRef.current.setAttribute("y", y.toFixed(3));
         }
       }
 
@@ -159,11 +160,19 @@ export function Preloader() {
     rafId = requestAnimationFrame(tick);
 
     return () => {
+      window.clearTimeout(showTimer);
       cancelAnimationFrame(rafId);
     };
-  }, [preloaderDone, reducedMotion, setPreloaderDone, finishExit]);
+  }, [
+    isHome,
+    preloaderDone,
+    reducedMotion,
+    setIntroRevealed,
+    setPreloaderDone,
+    finishExit,
+  ]);
 
-  if (preloaderDone) {
+  if (preloaderDone || !overlayVisible) {
     return null;
   }
 

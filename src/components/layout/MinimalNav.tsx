@@ -39,14 +39,15 @@ const MOBILE_NAV_ITEMS: {
 export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
   const headerSurface = useSceneStore((s) => s.headerSurface);
   const activeNavSection = useSceneStore((s) => s.activeNavSection);
-  const preloaderDone = useSceneStore((s) => s.preloaderDone);
+  const introRevealed = useSceneStore((s) => s.introRevealed);
+  const reducedMotion = useSceneStore((s) => s.reducedMotion);
   const setResumeOpen = useSceneStore((s) => s.setResumeOpen);
   const lenis = useLenis();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const pathname = usePathname();
   const isHome = pathname === "/";
   const isDark = forceDark || (isHome && headerSurface === "obsidian");
-  const navHidden = isHome && !preloaderDone;
+  const navHidden = isHome && !introRevealed;
 
   const progressBarRef = useRef<HTMLDivElement>(null);
   const navWrapRef = useRef<HTMLElement>(null);
@@ -154,8 +155,14 @@ export function MinimalNav({ forceDark = false }: { forceDark?: boolean }) {
       <header
         data-main-nav=""
         aria-hidden={navHidden}
-        className={`pointer-events-none fixed inset-x-0 top-0 z-50 transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${headerScrim} ${
-          navHidden ? "invisible opacity-0" : "visible opacity-100"
+        className={`pointer-events-none fixed inset-x-0 top-0 z-50 ${
+          reducedMotion
+            ? ""
+            : "transition-all duration-700 delay-100 ease-[cubic-bezier(0.16,1,0.3,1)]"
+        } ${headerScrim} ${
+          navHidden
+            ? "invisible translate-y-3.5 opacity-0"
+            : "visible translate-y-0 opacity-100"
         }`}
       >
         {/* Top-edge hairline scroll progress indicator */}

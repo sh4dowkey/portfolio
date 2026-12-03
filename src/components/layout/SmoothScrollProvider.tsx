@@ -27,7 +27,11 @@ export function linearEasing(t: number): number {
   return t;
 }
 
-/** Compute constant-velocity duration at ~600px/sec, clamped 2.4s..5.0s */
+/**
+ * Compute constant-velocity duration:
+ * - Desktop (>= 768px): ~600px/sec, clamped 2.4s..5.0s
+ * - Mobile (< 768px): ~1450px/sec, clamped 1.1s..2.2s
+ */
 export function getGlideDuration(
   target: string | number | HTMLElement,
   offset = 0
@@ -44,6 +48,9 @@ export function getGlideDuration(
     }
   }
   const dist = Math.abs(targetY - window.scrollY);
+  if (window.innerWidth < 768) {
+    return Math.min(2.2, Math.max(1.1, dist / 1450));
+  }
   return Math.min(5.0, Math.max(2.4, dist / 600));
 }
 
